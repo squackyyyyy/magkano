@@ -65,6 +65,8 @@ Import this repository in Vercel, add these environment variables and deploy. Th
   two people can use one phone: each sees and sends only their own.
 - When `/` can't load, the service worker shows `/offline`: the same screen, fed from a copy of the expenses that is
   updated on every sync. Reaching the sign-in page clears that copy but keeps unsent expenses.
+- Opening the app shows a loading skeleton at once, before the server answers: the service worker answers `/` with that same
+  stored `/offline` page, which then loads `/?live=1`, the real page (`src/lib/opening.ts`).
 - `public/sw.js` keeps the `/offline` page up to date by itself. Bump its `CACHE` name when an icon or `offline.html` changes.
 
 ## Updating
@@ -91,6 +93,7 @@ npm run lint
 DATABASE_URL=pglite:memory npm run build
 NODE_PATH=$(npm root -g) node scripts/e2e/expenses.cjs   # browser flow (needs Playwright installed globally)
 NODE_PATH=$(npm root -g) node scripts/e2e/offline.cjs    # same, for logging offline and syncing
+NODE_PATH=$(npm root -g) node scripts/e2e/opening.cjs    # same, for the loading skeleton on a slow connection
 NODE_PATH=$(npm root -g) node scripts/e2e/accounts.cjs   # same, for two people sharing a phone
 NODE_PATH=$(npm root -g) node scripts/e2e/export.cjs     # same, for exporting
 npm run check:pwa        # PWA check against a running production server (BASE_URL, default http://localhost:3000)

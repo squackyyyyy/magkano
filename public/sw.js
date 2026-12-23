@@ -1,11 +1,14 @@
 // Magkano service worker: hashed static assets, and Home without internet.
 // Never caches auth, the API, server actions or any page with expenses in it, so totals are always
-// fresh. When Home can't load, it shows /offline instead: a page with no data of its own that reads
-// the copy the app keeps on the phone (src/lib/offline.ts). Other pages get offline.html.
+// fresh. Home opens with the stored /offline page, a loading skeleton with no data of its own, while the
+// real one loads. When that fails, /offline shows the copy the app keeps on the phone (src/lib/offline.ts). Other pages get offline.html.
 const CACHE = "magkano-v5";
 // The /offline page with every file it needs, replaced as a whole after a deploy.
-const HOME_CACHE = "magkano-offline-home";
+// Rename it when this file needs something new from that page.
+const HOME_CACHE = "magkano-offline-home-2";
 const HOME = "/offline";
+// In the address when the real page is wanted, not the skeleton (src/lib/opening.ts).
+const LIVE = "live";
 const FALLBACK = "/offline.html";
 const PRECACHE = [FALLBACK, "/icons/icon-192.png"];
 // On a connection that hangs, show the phone's copy after this long.
@@ -56,8 +59,10 @@ async function updateHome() {
   }
 }
 
-async function openHome(event) {
+async function openHome(event, live) {
   const home = await caches.match(HOME, { ignoreVary: true });
+  // Opening the app: the skeleton now, from the phone. It loads this address again, with LIVE.
+  if (home && !live) return home;
   try {
     const load = fetch(event.request);
     // Only the wait for an answer is limited; a page that has started to arrive may take its time.
@@ -76,7 +81,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
 
   if (req.mode === "navigate") {
-    event.respondWith(url.pathname === "/" ? openHome(event) : fetch(req).catch(() => caches.match(FALLBACK)));
+    event.respondWith(url.pathname === "/" ? openHome(event, url.searchParams.has(LIVE)) : fetch(req).catch(() => caches.match(FALLBACK)));
     return;
   }
 

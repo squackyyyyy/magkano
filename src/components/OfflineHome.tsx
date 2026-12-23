@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { isMonth } from "@/lib/month";
 import { readSnapshot, subscribe, tagTotals } from "@/lib/offline";
+import { isOpening, liveUrl } from "@/lib/opening";
 import { todayLocal } from "@/lib/present";
 import { cleanTag, sameTag } from "@/lib/tags";
 import { ExpensesView } from "./ExpensesView";
@@ -17,7 +18,7 @@ export function OfflineHome() {
   useEffect(() => setMounted(true), []);
   const tags = useMemo(() => tagTotals(snapshot?.expenses ?? []), [snapshot]);
 
-  if (!mounted) return <HomeSkeletonPage />;
+  if (!mounted || isOpening()) return <HomeSkeletonPage />;
   if (!snapshot) return <NoCopy />;
   const asked = cleanTag(params.get("tag") ?? "");
   const tag = asked ? (tags.find((t) => sameTag(t.tag, asked))?.tag ?? asked) : null;
@@ -35,7 +36,7 @@ function NoCopy() {
         <p className="help" style={{ fontSize: "var(--text-100)" }}>
           Open Magkano once with internet and sign in. After that it works offline too.
         </p>
-        <button type="button" className="btn btn--accent btn--block" style={{ marginTop: "var(--space-400)" }} onClick={() => window.location.replace("/")}>
+        <button type="button" className="btn btn--accent btn--block" style={{ marginTop: "var(--space-400)" }} onClick={() => window.location.replace(liveUrl("/"))}>
           Try again
         </button>
       </div>

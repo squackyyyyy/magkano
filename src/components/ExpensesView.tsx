@@ -8,6 +8,7 @@ import { CURRENCY } from "@/lib/currency";
 import { formatMoney } from "@/lib/money";
 import { readOverlay, readSnapshot, subscribe, tagTotals, withQueued, type Overlaid } from "@/lib/offline";
 import { monthLabel, monthOf, shiftMonth } from "@/lib/month";
+import { liveUrl } from "@/lib/opening";
 import { todayLocal, withPlaceholder } from "@/lib/present";
 import { byCategory, dayLabel, groupByDay, rangeText, shareText, sumCents } from "@/lib/summary";
 import { sameTag } from "@/lib/tags";
@@ -87,7 +88,7 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday, o
     // Next picks the change up from the address without asking the server.
     if (offlineCopy) window.history[how === "push" ? "pushState" : "replaceState"](null, "", url);
     // A real page load, which falls back to the offline copy.
-    else if (offline) window.location.assign(url);
+    else if (offline) window.location.assign(liveUrl(url));
     else if (how === "push") router.push(url);
     else router.replace(url, { scroll: false });
   };
