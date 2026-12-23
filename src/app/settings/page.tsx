@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { signOut } from "@/auth";
+import { isOwnerEmail } from "@/lib/owner";
 import { requireUser } from "@/server/access";
+import { listInvites } from "@/server/invites";
+import { Friends } from "@/components/Friends";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { BackIcon, SignOutIcon } from "@/components/Icons";
 import { PendingButton } from "@/components/PendingButton";
@@ -9,6 +12,7 @@ export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const me = await requireUser();
+  const invites = isOwnerEmail(me.email) ? await listInvites() : null;
   return (
     <div className="shell">
       <header className="topbar">
@@ -24,6 +28,13 @@ export default async function SettingsPage() {
           <ThemeToggle />
         </div>
       </section>
+
+      {invites && (
+        <section className="settings-group">
+          <h2 className="settings-group__title">Friends</h2>
+          <Friends invites={invites} />
+        </section>
+      )}
 
       <section className="settings-group">
         <h2 className="settings-group__title">Account</h2>

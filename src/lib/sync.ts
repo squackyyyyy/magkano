@@ -1,12 +1,13 @@
 import type { ExpenseItem } from "@/server/queries";
-import { findQueued, markSent, putQueued, readQueue, readSnapshot, removeQueued, setLastSynced, writeSnapshot, type Queued } from "./offline";
+import { currentAccount, findQueued, markSent, putQueued, readQueue, readSnapshot, removeQueued, setLastSynced, writeSnapshot, type Queued } from "./offline";
 import { centsToInput } from "./present";
 import type { ExpenseInput } from "./validation";
 
-/** "offline" also covers a server that doesn't answer in time or answers with an error. */
+/** "signedOut" also covers another account being signed in now. "offline" also covers a server that doesn't answer in time or answers with an error. */
 export type SyncStatus = "online" | "offline" | "signedOut";
 
-const URL = "/api/offline";
+/** Says whose expenses these are; the server refuses if someone else is signed in by now. */
+const urlFor = (user: string, have?: string) => `/api/offline?${new URLSearchParams({ user, ...(have !== undefined && { have }) })}`;
 const ANSWER_MS = 8_000;
 const BODY_MS = 60_000;
 const BATCH = 20;
@@ -18,8 +19,8 @@ async function request(url: string, init?: RequestInit): Promise<{ status: "offl
   try {
     const res = await fetch(url, { ...init, cache: "no-store", redirect: "manual", signal: abort.signal });
     clearTimeout(timer);
-    // The only redirects are to sign-in and denied.
-    if (res.type === "opaqueredirect") return { status: "signedOut" };
+    // The only redirects are to sign-in and denied. 409: another account is signed in.
+    if (res.type === "opaqueredirect" || res.status === 409) return { status: "signedOut" };
     if (!res.ok || !res.headers.get("content-type")?.includes("json")) return { status: "offline" };
     timer = setTimeout(() => abort.abort(), BODY_MS);
     return { status: "online", body: res.json().finally(() => clearTimeout(timer)) };
@@ -51,6 +52,8 @@ export function push(): Promise<PushResult> {
 async function pushAll(): Promise<PushResult> {
   let sent = 0;
   for (;;) {
+    const user = currentAccount();
+    if (!user) return { status: "signedOut", sent };
     const batch = readQueue()
       .filter((q) => !q.error)
       .slice(0, BATCH)
@@ -59,7 +62,7 @@ async function pushAll(): Promise<PushResult> {
     // Noted before sending: from here on the server may have them, whatever happens to the answer.
     batch.forEach(putQueued);
 
-    const res = await request(URL, {
+    const res = await request(urlFor(user), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ saves: batch.filter((q) => !q.deleted).map(toInput), deletes: batch.filter((q) => q.deleted).map((q) => q.id) }),
@@ -87,14 +90,17 @@ async function pushAll(): Promise<PushResult> {
 
 /** Update the offline copy. Resolves once the server has answered; `done` when the copy is stored. */
 export async function pull(): Promise<{ status: SyncStatus; done: Promise<void> }> {
+  const user = currentAccount();
+  if (!user) return { status: "signedOut", done: Promise.resolve() };
   const before = readSnapshot();
-  const res = await request(`${URL}?have=${encodeURIComponent(before?.version ?? "")}`);
+  const res = await request(urlFor(user, before?.version ?? ""));
   if (res.status !== "online") return { status: res.status, done: Promise.resolve() };
   const store = async () => {
     const { version, expenses } = (await res.body) as { version: string; expenses?: ExpenseItem[] };
+    if (currentAccount() !== user) return;
     // Something was sent meanwhile, so this copy may lack it. The next pull has it.
     if (readSnapshot() !== before && readSnapshot()?.version === "") return;
-    if (expenses) writeSnapshot({ version, expenses });
+    if (expenses) writeSnapshot({ user, version, expenses });
     setLastSynced(Date.now());
   };
   return { status: "online", done: store().catch(() => {}) };

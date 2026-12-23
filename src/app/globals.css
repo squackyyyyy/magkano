@@ -649,6 +649,33 @@ input[type="date"].field__input {
   gap: var(--space-300);
 }
 
+.friends {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.friends__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-200);
+  padding: var(--space-200) 0;
+}
+.friends__item + .friends__item {
+  border-top: 1px solid var(--border);
+}
+.friends__email {
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.friends__confirm {
+  flex-basis: 100%;
+}
+.friends__message:empty {
+  display: none;
+}
+
 /* ───────── Home reminder (install) ───────── */
 .reminders {
   display: grid;

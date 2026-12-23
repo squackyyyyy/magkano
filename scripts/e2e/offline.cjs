@@ -175,7 +175,7 @@ const freePort = () =>
 
     await step("an answer lost on the way doesn't save it twice", async () => {
       let lost = 0;
-      await ctx.route("**/api/offline", async (r) => {
+      await ctx.route("**/api/offline?*", async (r) => {
         if (r.request().method() !== "POST" || lost) return r.fallback();
         lost++;
         await r.fetch(); // the server saves it…

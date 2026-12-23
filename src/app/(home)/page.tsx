@@ -1,4 +1,5 @@
 import { ExpensesView } from "@/components/ExpensesView";
+import { isOwnerEmail } from "@/lib/owner";
 import { isMonth, monthWindow } from "@/lib/month";
 import { todayLocal } from "@/lib/present";
 import { cleanTag } from "@/lib/tags";
@@ -18,5 +19,5 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
   const [expenses, tags] = await Promise.all([asked ? listTagExpenses(me.id, asked) : listExpenses(me.id, monthWindow(month)), listTags(me.id)]);
   // The heading uses the tag's own spelling, not the address's.
   const tag = asked ? (expenses[0]?.tag ?? asked) : null;
-  return <ExpensesView expenses={expenses} tags={tags} month={month} tag={tag} image={me.image} serverToday={todayLocal()} />;
+  return <ExpensesView account={{ id: me.id, isOwner: isOwnerEmail(me.email) }} expenses={expenses} tags={tags} month={month} tag={tag} image={me.image} serverToday={todayLocal()} />;
 }

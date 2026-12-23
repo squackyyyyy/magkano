@@ -7,9 +7,11 @@ const OWNER = "owner@example.com";
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 
 let db: typeof import("@/db/client")["db"];
+let access: typeof import("@/server/access");
 let route: typeof import("@/app/api/offline/route");
 beforeAll(async () => {
   ({ db } = await import("@/db/client"));
+  access = await import("@/server/access");
   route = await import("@/app/api/offline/route");
 });
 
@@ -89,6 +91,18 @@ describe("offline API", () => {
     expect(Object.keys(body.refused)).toEqual([ID]);
     asUser(OWNER);
     expect((await get()).expenses).toMatchObject([{ amountCents: 18500 }]);
+  });
+
+  it("answers only for the account the phone means", async () => {
+    const url = (user: string) => `http://x/api/offline?user=${user}`;
+    const body = JSON.stringify({ saves: [lunch], deletes: [] });
+    const me = await access.requireUser();
+    const other = "33333333-3333-4333-8333-333333333333";
+    expect((await route.POST(new Request(url(other), { method: "POST", body }))).status).toBe(409);
+    expect((await route.GET(new Request(url(other)))).status).toBe(409);
+    expect((await get()).expenses).toEqual([]);
+    expect((await route.POST(new Request(url(me.id), { method: "POST", body }))).status).toBe(200);
+    expect((await (await route.GET(new Request(url(me.id)))).json()).expenses).toHaveLength(1);
   });
 
   it("needs a session", async () => {

@@ -3,10 +3,13 @@ import type { ExpenseItem, TagTotal } from "@/server/queries";
 /**
  * What the phone keeps for offline use, in localStorage: expenses not yet on the server (one key
  * each, so two tabs never overwrite each other's), and a copy of every expense as of the last sync.
+ * Both are marked with whose they are: friends may share a phone, and only see and send their own.
  */
 
 /** An expense waiting to be sent. */
 export type Queued = ExpenseItem & {
+  /** Whose it is (users.id). */
+  user: string;
   /** When it was added, for the order. */
   at: number;
   /** Sent at least once: it may be on the server even though no answer came back. */
@@ -19,14 +22,16 @@ export type Queued = ExpenseItem & {
 /** What the page shows on top of the server's expenses: queued ones, and `sent` ones the page hasn't loaded yet. */
 export type Overlaid = Queued & { sent?: boolean };
 /** `version` is the server's; "" when sent expenses were added to the copy since. */
-export type Snapshot = { version: string; expenses: ExpenseItem[] };
+export type Snapshot = { user: string; version: string; expenses: ExpenseItem[] };
 
 const QUEUED = "magkano:queued:";
 const SNAPSHOT = "magkano:snapshot";
 const SYNCED_AT = "magkano:synced-at";
+const ACCOUNT = "magkano:account";
 
 const listeners = new Set<() => void>();
 let sent: Overlaid[] = [];
+let account: string | null = null;
 // Parsed values, kept until something changes (useSyncExternalStore needs stable results).
 let cache: { queue?: Queued[]; overlay?: Overlaid[]; snapshot?: Snapshot | null } = {};
 
@@ -55,20 +60,49 @@ function read<T>(key: string): T | null {
   }
 }
 
-/** Oldest first. */
-export function readQueue(): Queued[] {
-  if (cache.queue) return cache.queue;
+/** Whose expenses this page shows: the signed-in person, or on the offline page whoever used the app last. */
+export const currentAccount = () => (account ??= read<string>(ACCOUNT));
+
+/** The server says who is signed in. Before anything on the phone is read or sent for them. */
+export function setAccount(id: string, isOwner: boolean) {
+  const before = read<string>(ACCOUNT);
+  if (account === id && before === id) return;
+  account = id;
+  try {
+    if (before !== id) {
+      localStorage.removeItem(SNAPSHOT);
+      localStorage.removeItem(SYNCED_AT);
+      localStorage.setItem(ACCOUNT, JSON.stringify(id));
+    }
+    // Queued before friends could join, so without a name on it: the owner's.
+    if (isOwner)
+      for (const q of allQueued()) if (!q.user) localStorage.setItem(QUEUED + q.id, JSON.stringify({ ...q, user: id }));
+  } catch {
+    // Storage is blocked or full.
+  }
+  changed(true);
+}
+
+/** Everyone's. */
+function allQueued(): Queued[] {
   const queue: Queued[] = [];
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       const q = key?.startsWith(QUEUED) ? read<Queued>(key) : null;
-      if (q) queue.push(q);
+      if (q?.id) queue.push(q);
     }
   } catch {
     // Storage is blocked: nothing is queued.
   }
-  return (cache.queue = queue.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)));
+  return queue;
+}
+
+/** Oldest first. */
+export function readQueue(): Queued[] {
+  return (cache.queue ??= allQueued()
+    .filter((q) => q.user === currentAccount())
+    .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)));
 }
 
 export const findQueued = (id: string) => readQueue().find((q) => q.id === id);
@@ -94,8 +128,10 @@ export function removeQueued(id: string) {
 
 /** Add an expense to the queue, or replace the queued one with this id. */
 export function enqueue({ id, amountCents, category, note, tag, occurredOn }: ExpenseItem) {
+  const user = currentAccount();
+  if (!user) throw new Error("No account on this phone");
   const before = findQueued(id);
-  putQueued({ id, amountCents, category, note, tag, occurredOn, at: before?.at ?? Date.now(), tried: before?.tried });
+  putQueued({ user, id, amountCents, category, note, tag, occurredOn, at: before?.at ?? Date.now(), tried: before?.tried });
 }
 
 /** Delete a queued expense. */
@@ -112,7 +148,7 @@ export function markSent(done: Queued[]) {
   sent = [...sent.filter((q) => !ids.has(q.id)), ...done.map((q) => ({ ...q, sent: true }))];
   // The offline copy gets them too, in case the app is closed before the next full one arrives.
   const copy = readSnapshot();
-  if (copy) writeSnapshot({ version: "", expenses: withQueued(copy.expenses, done) });
+  if (copy) writeSnapshot({ ...copy, version: "", expenses: withQueued(copy.expenses, done) });
   changed();
 }
 
@@ -126,11 +162,14 @@ export function readOverlay(): Overlaid[] {
   if (cache.overlay) return cache.overlay;
   const queue = readQueue();
   const ids = new Set(queue.map((q) => q.id));
-  return (cache.overlay = [...sent.filter((q) => !ids.has(q.id)), ...queue]);
+  return (cache.overlay = [...sent.filter((q) => q.user === currentAccount() && !ids.has(q.id)), ...queue]);
 }
 
 export function readSnapshot(): Snapshot | null {
-  if (cache.snapshot === undefined) cache.snapshot = read<Snapshot>(SNAPSHOT);
+  if (cache.snapshot === undefined) {
+    const copy = read<Snapshot>(SNAPSHOT);
+    cache.snapshot = copy && copy.user === currentAccount() ? copy : null;
+  }
   return cache.snapshot;
 }
 

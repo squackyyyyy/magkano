@@ -14,6 +14,8 @@ let s: typeof import("@/db/schema");
 let q: typeof import("@/server/queries");
 let a: typeof import("@/app/actions/expenses");
 let access: typeof import("@/server/access");
+let inv: typeof import("@/app/actions/invites");
+let invites: typeof import("@/server/invites");
 let signIn: typeof import("@/server/sign-in");
 
 beforeAll(async () => {
@@ -22,6 +24,8 @@ beforeAll(async () => {
   q = await import("@/server/queries");
   a = await import("@/app/actions/expenses");
   access = await import("@/server/access");
+  inv = await import("@/app/actions/invites");
+  invites = await import("@/server/invites");
   signIn = await import("@/server/sign-in");
 });
 
@@ -34,7 +38,7 @@ async function asUser(email: string) {
   return access.requireUser();
 }
 beforeEach(async () => {
-  await db.execute(sql`truncate expenses, users cascade`);
+  await db.execute(sql`truncate expenses, users, invites cascade`);
   env.OWNER_EMAIL = OWNER;
 });
 afterEach(() => {
@@ -133,8 +137,55 @@ describe("tags", () => {
   });
 });
 
+describe("friends", () => {
+  const FRIEND = "friend@example.com";
+  /** Signed in as a friend; the owner stays the owner. */
+  const asFriend = () => {
+    env.E2E_FAKE_USER = FRIEND;
+  };
+
+  it("an invited friend can sign in and use the app until removed; expenses survive that", async () => {
+    await asUser(OWNER);
+    expect(await inv.inviteFriend("  Friend@Example.com ")).toEqual({ ok: true, email: FRIEND });
+    expect(await inv.inviteFriend(FRIEND)).toMatchObject({ ok: true });
+    expect(await invites.listInvites()).toEqual([{ email: FRIEND, joined: false }]);
+    expect(await signIn.handleSignIn({ email: FRIEND, emailVerified: false })).toBe(false);
+    expect(await signIn.handleSignIn({ email: "Friend@example.com", emailVerified: true })).toBe(true);
+    expect(await invites.listInvites()).toEqual([{ email: FRIEND, joined: true }]);
+
+    asFriend();
+    const friend = await access.requireUser();
+    expect(await a.saveExpense(lunch)).toMatchObject({ ok: true });
+
+    const me = await asUser(OWNER);
+    expect(await q.listExpenses(me.id, ALL)).toEqual([]);
+    expect(await inv.removeFriend(FRIEND)).toMatchObject({ ok: true });
+    expect(await signIn.handleSignIn({ email: FRIEND, emailVerified: true })).toBe(false);
+    asFriend();
+    expect(await digest(a.saveExpense(lunch))).toContain("/denied");
+    expect(await q.listExpenses(friend.id, ALL)).toHaveLength(1);
+  });
+
+  it("only the owner can invite and remove", async () => {
+    await asUser(OWNER);
+    await inv.inviteFriend(FRIEND);
+    asFriend();
+    expect(await digest(inv.inviteFriend("third@example.com"))).toContain("/denied");
+    expect(await digest(inv.removeFriend(FRIEND))).toContain("/denied");
+    expect(await invites.listInvites()).toHaveLength(1);
+    delete env.E2E_FAKE_USER;
+    expect(await digest(inv.inviteFriend("third@example.com"))).toContain("/signin");
+  });
+
+  it("refuses what isn't a friend's address", async () => {
+    await asUser(OWNER);
+    for (const bad of ["", "nope", "a@b", OWNER, null as never]) expect(await inv.inviteFriend(bad)).toMatchObject({ ok: false, error: expect.any(String) });
+    expect(await invites.listInvites()).toEqual([]);
+  });
+});
+
 describe("access", () => {
-  it("signs in only the owner, with a verified email", async () => {
+  it("without invites, signs in only the owner, with a verified email", async () => {
     expect(await signIn.handleSignIn({ email: "other@example.com", emailVerified: true })).toBe(false);
     expect(await signIn.handleSignIn({ email: OWNER, emailVerified: false })).toBe(false);
     env.OWNER_EMAIL = "";

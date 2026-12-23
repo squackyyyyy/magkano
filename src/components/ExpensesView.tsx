@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useOptimistic, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useCallback, useEffect, useLayoutEffect, useOptimistic, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { CATEGORY_LABELS } from "@/lib/categories";
 import { CURRENCY } from "@/lib/currency";
 import { formatMoney } from "@/lib/money";
-import { readOverlay, readSnapshot, subscribe, tagTotals, withQueued, type Overlaid } from "@/lib/offline";
+import { readOverlay, readSnapshot, setAccount, subscribe, tagTotals, withQueued, type Overlaid } from "@/lib/offline";
 import { monthLabel, monthOf, shiftMonth } from "@/lib/month";
 import { todayLocal, withPlaceholder } from "@/lib/present";
 import { byCategory, dayLabel, groupByDay, rangeText, shareText, sumCents } from "@/lib/summary";
@@ -25,6 +25,8 @@ import { Tray } from "./Tray";
 import { useSync } from "./useSync";
 
 type Props = {
+  /** Who is signed in. Not known on the offline page, which goes by what the phone remembers. */
+  account?: { id: string; isOwner: boolean };
   /** The shown tag's expenses, or the shown month's; near a month's edge possibly the neighbouring month's too. */
   expenses: ExpenseItem[];
   /** Every tag in use, with all-time totals. */
@@ -55,8 +57,14 @@ const readToday = () => todayLocal();
 const NOTHING: Overlaid[] = [];
 const isQueued = (e: Row): e is Overlaid => "at" in e && !("sent" in e);
 
-export function ExpensesView({ expenses, tags, month, tag, image, serverToday, offlineCopy = false }: Props) {
+export function ExpensesView({ account, expenses, tags, month, tag, image, serverToday, offlineCopy = false }: Props) {
   const router = useRouter();
+  // Before the first paint and the first sync.
+  const accountId = account?.id;
+  const isOwner = !!account?.isOwner;
+  useLayoutEffect(() => {
+    if (accountId) setAccount(accountId, isOwner);
+  }, [accountId, isOwner]);
   const today = useSyncExternalStore(noSubscription, readToday, () => serverToday);
   const thisMonth = monthOf(today);
   const shown = month ?? thisMonth;

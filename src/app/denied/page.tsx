@@ -8,7 +8,7 @@ export default function DeniedPage() {
       <div className="center-screen__inner">
         <h1>This account can’t sign in</h1>
         <p className="help" style={{ fontSize: "var(--text-100)" }}>
-          Magkano is private to its owner.
+          Magkano is invite-only. Ask the person who shared it to invite this Google address, or use the address they invited.
         </p>
         <Link href="/signin" className="btn btn--accent btn--block" style={{ marginTop: "var(--space-400)" }}>
           Try another account
