@@ -5,7 +5,6 @@ import { auth } from "@/auth";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
 import { fakeUserEmail } from "@/lib/fake-user";
-import { isOwnerEmail } from "@/lib/owner";
 
 export type AppUser = { id: string; email: string; image: string | null };
 
@@ -29,10 +28,9 @@ const currentUser = cache(async function currentUser(): Promise<AppUser | null> 
   return row ?? null;
 });
 
-/** Every page and action. Sessions last years, so OWNER_EMAIL is re-checked on each request. */
+/** Every page and action. */
 export async function requireUser(): Promise<AppUser> {
   const u = await currentUser();
   if (!u) redirect("/signin");
-  if (!isOwnerEmail(u.email)) redirect("/denied");
   return u;
 }

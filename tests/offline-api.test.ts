@@ -3,25 +3,26 @@ import { sql } from "drizzle-orm";
 
 // Never a real database: an in-memory PGlite with every drizzle/*.sql applied.
 process.env.DATABASE_URL = "pglite:memory";
-const OWNER = "owner@example.com";
+const ME = "me@example.com";
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 
 let db: typeof import("@/db/client")["db"];
+let access: typeof import("@/server/access");
 let route: typeof import("@/app/api/offline/route");
 beforeAll(async () => {
   ({ db } = await import("@/db/client"));
+  access = await import("@/server/access");
   route = await import("@/app/api/offline/route");
 });
 
 const env = process.env as Record<string, string | undefined>;
 const asUser = (email: string) => {
-  env.OWNER_EMAIL = email;
   env.E2E_ALLOW_FAKE = "1";
   env.E2E_FAKE_USER = email;
 };
 beforeEach(async () => {
   await db.execute(sql`truncate expenses, users cascade`);
-  asUser(OWNER);
+  asUser(ME);
 });
 afterEach(() => {
   delete env.E2E_FAKE_USER;
@@ -87,8 +88,20 @@ describe("offline API", () => {
     expect((await get()).expenses).toEqual([]);
     const { body } = await post({ saves: [{ ...lunch, amount: "1.00" }], deletes: [ID] });
     expect(Object.keys(body.refused)).toEqual([ID]);
-    asUser(OWNER);
+    asUser(ME);
     expect((await get()).expenses).toMatchObject([{ amountCents: 18500 }]);
+  });
+
+  it("answers only for the account the phone means", async () => {
+    const url = (user: string) => `http://x/api/offline?user=${user}`;
+    const body = JSON.stringify({ saves: [lunch], deletes: [] });
+    const me = await access.requireUser();
+    const other = "33333333-3333-4333-8333-333333333333";
+    expect((await route.POST(new Request(url(other), { method: "POST", body }))).status).toBe(409);
+    expect((await route.GET(new Request(url(other)))).status).toBe(409);
+    expect((await get()).expenses).toEqual([]);
+    expect((await route.POST(new Request(url(me.id), { method: "POST", body }))).status).toBe(200);
+    expect((await (await route.GET(new Request(url(me.id)))).json()).expenses).toHaveLength(1);
   });
 
   it("needs a session", async () => {

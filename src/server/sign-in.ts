@@ -1,17 +1,16 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
-import { isOwnerEmail } from "@/lib/owner";
 
 export type GoogleSignIn = { email?: string | null; name?: string | null; image?: string | null; emailVerified?: boolean };
 
 /**
- * The whole sign-in gate (the Auth.js signIn callback delegates here). True lets the owner in, and
+ * The whole sign-in gate (the Auth.js signIn callback delegates here). True lets the person in, and
  * by then their users row exists. False changes nothing in the database.
  */
 export async function handleSignIn(input: GoogleSignIn): Promise<boolean> {
   const email = input.email?.trim().toLowerCase();
-  if (!email || input.emailVerified !== true || !isOwnerEmail(email)) return false;
+  if (!email || input.emailVerified !== true) return false;
   const profile = { name: input.name ?? null, image: input.image ?? null };
   await db.insert(users).values({ email, ...profile }).onConflictDoUpdate({ target: users.email, set: profile });
   return true;

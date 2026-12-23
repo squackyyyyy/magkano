@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { signOut } from "@/auth";
 import { requireUser } from "@/server/access";
+import { SetAccount } from "@/components/SetAccount";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ExportExpenses } from "@/components/ExportExpenses";
 import { BackIcon, SignOutIcon } from "@/components/Icons";
@@ -12,6 +13,7 @@ export default async function SettingsPage() {
   const me = await requireUser();
   return (
     <div className="shell">
+      <SetAccount id={me.id} />
       <header className="topbar">
         <Link href="/" className="action-btn" aria-label="Back" style={{ marginLeft: -10 }}>
           <BackIcon />

@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 
 // Never a real database: an in-memory PGlite with every drizzle/*.sql applied.
 process.env.DATABASE_URL = "pglite:memory";
-const OWNER = "owner@example.com";
+const ME = "me@example.com";
 
 // No Google, no Next cache: the session is the fake user each test picks with asUser().
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
@@ -26,16 +26,14 @@ beforeAll(async () => {
 });
 
 const env = process.env as Record<string, string | undefined>;
-/** Every following call runs as this person, who is also the owner. */
+/** Every following call runs as this person. */
 async function asUser(email: string) {
-  env.OWNER_EMAIL = email;
   env.E2E_ALLOW_FAKE = "1";
   env.E2E_FAKE_USER = email;
   return access.requireUser();
 }
 beforeEach(async () => {
   await db.execute(sql`truncate expenses, users cascade`);
-  env.OWNER_EMAIL = OWNER;
 });
 afterEach(() => {
   delete env.E2E_FAKE_USER;
@@ -48,7 +46,7 @@ const digest = (p: Promise<unknown>) => p.then(() => "no throw", (e) => String(e
 
 describe("expenses", () => {
   it("adds, edits and deletes", async () => {
-    const me = await asUser(OWNER);
+    const me = await asUser(ME);
     const r = await a.saveExpense(lunch);
     if (!r.ok) throw new Error(r.error);
     expect(await q.listExpenses(me.id, ALL)).toEqual([{ id: r.id, amountCents: 125050, category: "food", note: "Lunch", tag: "", occurredOn: "2026-12-14" }]);
@@ -60,7 +58,7 @@ describe("expenses", () => {
   });
 
   it("refuses bad input and writes nothing", async () => {
-    await asUser(OWNER);
+    await asUser(ME);
     for (const bad of [{ amount: "0" }, { amount: "12,50" }, { category: "rent" }, { occurredOn: "2026-02-30" }, { occurredOn: "2999-01-01" }, { note: "x".repeat(201) }, { tag: "x".repeat(41) }, { tag: undefined }, { id: "nope" }])
       expect(await a.saveExpense({ ...lunch, ...bad } as never)).toMatchObject({ ok: false, error: expect.any(String) });
     expect(await a.deleteExpense("nope")).toMatchObject({ ok: false });
@@ -68,14 +66,14 @@ describe("expenses", () => {
   });
 
   it("lists only the window, newest first", async () => {
-    const me = await asUser(OWNER);
+    const me = await asUser(ME);
     for (const [note, occurredOn] of [["nov", "2026-11-30"], ["old", "2026-12-01"], ["first", "2026-12-14"], ["second", "2026-12-14"]]) await a.saveExpense({ ...lunch, note, occurredOn });
     const rows = await q.listExpenses(me.id, { from: "2026-12-01", before: "2027-01-01" });
     expect(rows.map((r) => r.note)).toEqual(["second", "first", "old"]);
   });
 
   it("can't touch another account's expenses", async () => {
-    const me = await asUser(OWNER);
+    const me = await asUser(ME);
     const r = await a.saveExpense(lunch);
     if (!r.ok) throw new Error(r.error);
     const other = await asUser("other@example.com");
@@ -94,7 +92,7 @@ describe("tags", () => {
   };
 
   it("totals a tag across months, most recently used first", async () => {
-    const me = await asUser(OWNER);
+    const me = await asUser(ME);
     await add({ amount: "100", tag: "Office", occurredOn: "2026-11-02" });
     await add({ amount: "5000", tag: "Siargao trip", occurredOn: "2026-11-20" });
     await add({ amount: "300", tag: "Siargao trip", occurredOn: "2026-12-02" });
@@ -107,7 +105,7 @@ describe("tags", () => {
   });
 
   it("tidies spaces and reuses the spelling already in use", async () => {
-    const me = await asUser(OWNER);
+    const me = await asUser(ME);
     const id = await add({ tag: "  siargao   trip " });
     expect(await q.listTags(me.id)).toMatchObject([{ tag: "siargao trip" }]);
     await add({ id, tag: "Siargao trip" } as never); // the only one: its spelling can change
@@ -116,14 +114,14 @@ describe("tags", () => {
   });
 
   it("can be changed and removed", async () => {
-    const me = await asUser(OWNER);
+    const me = await asUser(ME);
     const id = await add({ tag: "Siargao trip" });
     await add({ id, tag: "" } as never);
     expect(await q.listTags(me.id)).toEqual([]);
   });
 
   it("stay within one account", async () => {
-    await asUser(OWNER);
+    await asUser(ME);
     await add({ tag: "Siargao trip" });
     const other = await asUser("other@example.com");
     expect(await q.listTags(other.id)).toEqual([]);
@@ -134,22 +132,18 @@ describe("tags", () => {
 });
 
 describe("access", () => {
-  it("signs in only the owner, with a verified email", async () => {
-    expect(await signIn.handleSignIn({ email: "other@example.com", emailVerified: true })).toBe(false);
-    expect(await signIn.handleSignIn({ email: OWNER, emailVerified: false })).toBe(false);
-    env.OWNER_EMAIL = "";
-    expect(await signIn.handleSignIn({ email: OWNER, emailVerified: true })).toBe(false);
+  it("signs in anyone with a verified email, one account per address", async () => {
+    expect(await signIn.handleSignIn({ email: "me@example.com", emailVerified: false })).toBe(false);
+    expect(await signIn.handleSignIn({ email: "me@example.com" })).toBe(false);
+    expect(await signIn.handleSignIn({ emailVerified: true })).toBe(false);
     expect(await db.select().from(s.users)).toEqual([]);
-    env.OWNER_EMAIL = OWNER;
-    expect(await signIn.handleSignIn({ email: "Owner@Example.com ", emailVerified: true, name: "A" })).toBe(true);
-    expect(await signIn.handleSignIn({ email: OWNER, emailVerified: true, name: "B" })).toBe(true);
-    expect(await db.select().from(s.users)).toMatchObject([{ email: OWNER, name: "B" }]);
+    expect(await signIn.handleSignIn({ email: "Me@Example.com ", emailVerified: true, name: "A" })).toBe(true);
+    expect(await signIn.handleSignIn({ email: "me@example.com", emailVerified: true, name: "B" })).toBe(true);
+    expect(await signIn.handleSignIn({ email: "friend@example.com", emailVerified: true })).toBe(true);
+    expect(await db.select().from(s.users).orderBy(s.users.createdAt)).toMatchObject([{ email: "me@example.com", name: "B" }, { email: "friend@example.com" }]);
   });
-  it("without a session every action goes to sign-in; a former owner is refused", async () => {
+  it("without a session every action goes to sign-in", async () => {
     expect(await digest(a.saveExpense(lunch))).toContain("/signin");
     expect(await digest(a.deleteExpense("x"))).toContain("/signin");
-    await asUser(OWNER);
-    env.OWNER_EMAIL = "new@example.com";
-    expect(await digest(a.saveExpense(lunch))).toContain("/denied");
   });
 });

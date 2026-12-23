@@ -10,7 +10,7 @@ const { chromium, devices } = require("playwright");
 
 const ROOT = path.resolve(__dirname, "../..");
 const SHOTS = process.argv[2];
-const OWNER = "owner@example.test";
+const ME = "me@example.test";
 
 const freePort = () =>
   new Promise((res) => {
@@ -30,7 +30,7 @@ const freePort = () =>
       cwd: ROOT,
       detached: true,
       stdio: "ignore",
-      env: { ...process.env, NODE_ENV: "development", DATABASE_URL: "pglite:memory", AUTH_SECRET: "dev-only-secret", OWNER_EMAIL: OWNER, E2E_ALLOW_FAKE: "1", E2E_FAKE_USER: OWNER },
+      env: { ...process.env, NODE_ENV: "development", DATABASE_URL: "pglite:memory", AUTH_SECRET: "dev-only-secret", E2E_ALLOW_FAKE: "1", E2E_FAKE_USER: ME },
     });
   }
   try {
@@ -172,12 +172,13 @@ const freePort = () =>
       await p.getByLabel("Amount in PHP").fill("200");
       await p.getByRole("button", { name: "Save changes" }).click();
       await p.getByText("Changes saved").waitFor();
-      assert.match(await total(), /₱1,150\.00/);
+      // The message can show a moment before the page's new data.
+      await p.locator(".balance__amount", { hasText: "₱1,150.00" }).waitFor({ timeout: 3000 });
     });
 
     await step("an answer lost on the way doesn't save it twice", async () => {
       let lost = 0;
-      await ctx.route("**/api/offline", async (r) => {
+      await ctx.route("**/api/offline?*", async (r) => {
         if (r.request().method() !== "POST" || lost) return r.fallback();
         lost++;
         await r.fetch(); // the server saves it…

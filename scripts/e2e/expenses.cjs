@@ -9,7 +9,7 @@ const { chromium, devices } = require("playwright");
 
 const ROOT = path.resolve(__dirname, "../..");
 const SHOTS = process.argv[2];
-const OWNER = "owner@example.test";
+const ME = "me@example.test";
 
 const freePort = () =>
   new Promise((res) => {
@@ -26,7 +26,7 @@ const freePort = () =>
     cwd: ROOT,
     detached: true,
     stdio: "ignore",
-    env: { ...process.env, NODE_ENV: "development", DATABASE_URL: "pglite:memory", AUTH_SECRET: "dev-only-secret", OWNER_EMAIL: OWNER, E2E_ALLOW_FAKE: "1", E2E_FAKE_USER: OWNER },
+    env: { ...process.env, NODE_ENV: "development", DATABASE_URL: "pglite:memory", AUTH_SECRET: "dev-only-secret", E2E_ALLOW_FAKE: "1", E2E_FAKE_USER: ME },
   });
   let browser;
   try {
@@ -181,7 +181,7 @@ const freePort = () =>
     });
     await step("settings, dark theme", async () => {
       await p.getByRole("link", { name: "Settings" }).click();
-      await p.getByText(OWNER).waitFor();
+      await p.getByText(ME).waitFor();
       await p.getByRole("radio", { name: "Dark" }).check();
       await p.waitForTimeout(700);
       await shot("settings-dark");

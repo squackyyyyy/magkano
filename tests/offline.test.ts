@@ -13,15 +13,16 @@ class FakeStorage {
 let o: typeof import("@/lib/offline");
 let s: typeof import("@/lib/sync");
 /** The server: remembers what it was sent; `down` drops requests, `loseReply` drops only the answer. */
-let server: { rows: Map<string, unknown>; posts: { saves: { id: string }[]; deletes: string[] }[]; down: boolean; loseReply: boolean; refuse: Record<string, string>; redirect: boolean; during?: () => void };
+let server: { rows: Map<string, unknown>; posts: { saves: { id: string }[]; deletes: string[] }[]; down: boolean; loseReply: boolean; refuse: Record<string, string>; redirect: boolean; signedIn: string; during?: () => void };
 
 beforeEach(async () => {
   vi.resetModules();
   vi.stubGlobal("localStorage", new FakeStorage());
-  server = { rows: new Map(), posts: [], down: false, loseReply: false, refuse: {}, redirect: false };
+  server = { rows: new Map(), posts: [], down: false, loseReply: false, refuse: {}, redirect: false, signedIn: "me" };
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (server.down) throw new TypeError("Failed to fetch");
     if (server.redirect) return { type: "opaqueredirect", ok: false, headers: new Headers() };
+    if (new URL(url, "http://x").searchParams.get("user") !== server.signedIn) return Response.json({}, { status: 409 });
     if (init?.method === "POST") {
       const body = JSON.parse(init.body as string);
       server.posts.push(body);
@@ -36,6 +37,7 @@ beforeEach(async () => {
   });
   o = await import("@/lib/offline");
   s = await import("@/lib/sync");
+  o.setAccount("me");
 });
 
 const item = (id: string, over: Partial<ExpenseItem> = {}): ExpenseItem => ({ id, amountCents: 100, category: "food", note: "", tag: "", occurredOn: "2026-12-20", ...over });
@@ -60,7 +62,7 @@ describe("queue", () => {
     expect(queuedIds()).toEqual(["a"]);
   });
   it("makes room by dropping the offline copy when storage is full", () => {
-    o.writeSnapshot({ version: "v", expenses: [item("s1")] });
+    o.writeSnapshot({ user: "me", version: "v", expenses: [item("s1")] });
     const set = localStorage.setItem.bind(localStorage);
     localStorage.setItem = (k, v) => {
       if (localStorage.getItem("magkano:snapshot")) throw new Error("QuotaExceededError");
@@ -182,6 +184,48 @@ describe("overlay", () => {
     const list = o.withQueued([item("s0", { occurredOn: "2026-12-21" }), item("s1"), item("s2", { occurredOn: "2026-12-19" })], o.readOverlay());
     expect(list.map((e) => e.id)).toEqual(["s0", "s1", "q", "s2"]);
     expect(list[1].note).toBe("mine");
+  });
+});
+
+describe("accounts on one phone", () => {
+  it("shows and sends only the signed-in person's expenses, and keeps the other's", async () => {
+    await (await s.pull()).done;
+    o.enqueue(item("mine"));
+    server.signedIn = "friend";
+    o.setAccount("friend");
+    expect(o.readSnapshot()).toBeNull();
+    expect(o.lastSynced()).toBe(0);
+    expect(o.readOverlay()).toEqual([]);
+    o.enqueue(item("theirs"));
+    await s.push();
+    expect([...server.rows.keys()]).toEqual(["theirs"]);
+    server.signedIn = "me";
+    o.setAccount("me");
+    expect(o.readOverlay().map((q) => q.id)).toEqual(["mine"]);
+    await s.push();
+    expect([...server.rows.keys()]).toEqual(["theirs", "mine"]);
+  });
+  it("sends and stores nothing when someone else signed in meanwhile", async () => {
+    o.enqueue(item("mine"));
+    server.signedIn = "friend"; // in another tab
+    expect(await s.push()).toEqual({ status: "signedOut", sent: 0 });
+    expect((await s.pull()).status).toBe("signedOut");
+    expect(server.rows.size).toBe(0);
+    expect(o.readSnapshot()).toBeNull();
+    expect(queuedIds()).toEqual(["mine"]);
+  });
+  it("the offline page goes by who used the app last", async () => {
+    await (await s.pull()).done;
+    vi.resetModules();
+    const next = await import("@/lib/offline");
+    expect(next.readSnapshot()?.expenses.map((e) => e.id)).toEqual(["s1"]);
+  });
+  it("keeps expenses queued by the single-user version, for whoever is signed in", () => {
+    localStorage.setItem("magkano:queued:old", JSON.stringify({ ...item("old"), at: 1 }));
+    o.setAccount("friend");
+    expect(queuedIds()).toEqual(["old"]);
+    o.setAccount("me");
+    expect(queuedIds()).toEqual([]);
   });
 });
 
