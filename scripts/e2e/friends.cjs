@@ -153,6 +153,14 @@ async function seed(dir) {
       await p.getByText(FRIEND.email).waitFor();
       assert.equal(await p.getByText("Friends", { exact: true }).count(), 0);
     });
+    await step("the friend's export loads, also when Settings is the first page opened", async () => {
+      await p.evaluate(() => localStorage.removeItem("magkano:account"));
+      await open("/settings");
+      const answer = p.waitForResponse((r) => r.url().includes("/api/offline") && r.request().method() === "GET");
+      await p.getByRole("button", { name: /export/i }).click();
+      const { expenses } = await (await answer).json();
+      assert.deepEqual(expenses.map((e) => e.note), ["Friend online"]);
+    });
     await step("the owner is back: the unsent expense syncs to the owner", async () => {
       await session(OWNER);
       await open();

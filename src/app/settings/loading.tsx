@@ -17,6 +17,13 @@ export default function SettingsLoading() {
           <Bone h={44} shape="pill" />
         </div>
       </section>
+      <section className="settings-group">
+        <Bone w={70} h={14} style={{ marginBottom: "var(--space-200)" }} />
+        <div className="card" style={{ display: "grid", gap: "var(--space-300)" }}>
+          <Bone w="70%" h={18} />
+          <Bone h={44} shape="pill" />
+        </div>
+      </section>
     </SkeletonPage>
   );
 }
