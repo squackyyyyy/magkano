@@ -2,7 +2,6 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { expenses } from "@/db/schema";
-import { isOwnerEmail } from "@/lib/owner";
 import { expenseSchema } from "@/lib/validation";
 import { requireUser, type AppUser } from "@/server/access";
 import { expensesVersion, listAllExpenses, usedSpelling } from "@/server/queries";
@@ -15,12 +14,12 @@ const NO_STORE = { headers: { "Cache-Control": "no-store" } };
 
 /**
  * Both requests carry ?user=<id>: whose expenses the phone is showing or sending. Another account may
- * have signed in since (in another tab, say), and must not get them. Versions of the app from before
- * friends could join send no id; only the owner can have one.
+ * have signed in since (in another tab, say), and must not get them. Versions of the app from when
+ * it had a single user send no id.
  */
 function otherAccount(req: Request, user: AppUser): Response | null {
   const asked = new URL(req.url).searchParams.get("user");
-  if (asked === null ? isOwnerEmail(user.email) : asked === user.id) return null;
+  if (asked === null || asked === user.id) return null;
   return Response.json({ error: "Another account is signed in" }, { status: 409, ...NO_STORE });
 }
 

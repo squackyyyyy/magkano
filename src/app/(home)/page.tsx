@@ -1,6 +1,5 @@
 import { ExpensesView } from "@/components/ExpensesView";
 import { SetAccount } from "@/components/SetAccount";
-import { isOwnerEmail } from "@/lib/owner";
 import { isMonth, monthWindow } from "@/lib/month";
 import { todayLocal } from "@/lib/present";
 import { cleanTag } from "@/lib/tags";
@@ -22,7 +21,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
   const tag = asked ? (expenses[0]?.tag ?? asked) : null;
   return (
     <>
-      <SetAccount id={me.id} isOwner={isOwnerEmail(me.email)} />
+      <SetAccount id={me.id} />
       <ExpensesView expenses={expenses} tags={tags} month={month} tag={tag} image={me.image} serverToday={todayLocal()} />
     </>
   );

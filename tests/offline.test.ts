@@ -37,7 +37,7 @@ beforeEach(async () => {
   });
   o = await import("@/lib/offline");
   s = await import("@/lib/sync");
-  o.setAccount("me", true);
+  o.setAccount("me");
 });
 
 const item = (id: string, over: Partial<ExpenseItem> = {}): ExpenseItem => ({ id, amountCents: 100, category: "food", note: "", tag: "", occurredOn: "2026-12-20", ...over });
@@ -192,7 +192,7 @@ describe("accounts on one phone", () => {
     await (await s.pull()).done;
     o.enqueue(item("mine"));
     server.signedIn = "friend";
-    o.setAccount("friend", false);
+    o.setAccount("friend");
     expect(o.readSnapshot()).toBeNull();
     expect(o.lastSynced()).toBe(0);
     expect(o.readOverlay()).toEqual([]);
@@ -200,7 +200,7 @@ describe("accounts on one phone", () => {
     await s.push();
     expect([...server.rows.keys()]).toEqual(["theirs"]);
     server.signedIn = "me";
-    o.setAccount("me", true);
+    o.setAccount("me");
     expect(o.readOverlay().map((q) => q.id)).toEqual(["mine"]);
     await s.push();
     expect([...server.rows.keys()]).toEqual(["theirs", "mine"]);
@@ -220,12 +220,12 @@ describe("accounts on one phone", () => {
     const next = await import("@/lib/offline");
     expect(next.readSnapshot()?.expenses.map((e) => e.id)).toEqual(["s1"]);
   });
-  it("gives expenses queued before friends could join to the owner only", () => {
+  it("keeps expenses queued by the single-user version, for whoever is signed in", () => {
     localStorage.setItem("magkano:queued:old", JSON.stringify({ ...item("old"), at: 1 }));
-    o.setAccount("friend", false);
-    expect(queuedIds()).toEqual([]);
-    o.setAccount("me", true);
+    o.setAccount("friend");
     expect(queuedIds()).toEqual(["old"]);
+    o.setAccount("me");
+    expect(queuedIds()).toEqual([]);
   });
 });
 

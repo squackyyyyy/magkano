@@ -10,7 +10,7 @@ const { chromium, devices } = require("playwright");
 
 const ROOT = path.resolve(__dirname, "../..");
 const OUT = process.argv[2];
-const OWNER = "owner@example.test";
+const ME = "me@example.test";
 
 const freePort = () =>
   new Promise((res) => {
@@ -27,7 +27,7 @@ const freePort = () =>
     cwd: ROOT,
     detached: true,
     stdio: "ignore",
-    env: { ...process.env, NODE_ENV: "development", DATABASE_URL: "pglite:memory", AUTH_SECRET: "dev-only-secret", OWNER_EMAIL: OWNER, E2E_ALLOW_FAKE: "1", E2E_FAKE_USER: OWNER },
+    env: { ...process.env, NODE_ENV: "development", DATABASE_URL: "pglite:memory", AUTH_SECRET: "dev-only-secret", E2E_ALLOW_FAKE: "1", E2E_FAKE_USER: ME },
   });
   let browser;
   try {

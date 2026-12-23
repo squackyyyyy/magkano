@@ -14,7 +14,7 @@ export const authConfig = {
   trustHost: true,
   callbacks: {
     // Edge check only (no database here): is there a session at all? Whether that user still
-    // exists and is still allowed in is checked on every request by requireUser (src/server/access.ts).
+    // exists is checked on every request by requireUser (src/server/access.ts).
     authorized({ auth }) {
       if (fakeUserEmail()) return true;
       return !!auth?.user;

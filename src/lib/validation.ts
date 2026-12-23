@@ -40,11 +40,3 @@ export const expenseSchema = z.object({
   occurredOn: dateSchema.refine((d) => d <= latestToday(), "Pick today or an earlier date."),
 });
 export type ExpenseInput = z.input<typeof expenseSchema>;
-
-export const emailSchema = z
-  .string({ error: "Enter an email address." })
-  .trim()
-  .toLowerCase()
-  .min(1, "Enter an email address.")
-  .max(254, "Enter a valid email address.")
-  .pipe(z.email("Enter a valid email address."));

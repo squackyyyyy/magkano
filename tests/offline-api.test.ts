@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 
 // Never a real database: an in-memory PGlite with every drizzle/*.sql applied.
 process.env.DATABASE_URL = "pglite:memory";
-const OWNER = "owner@example.com";
+const ME = "me@example.com";
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 
 let db: typeof import("@/db/client")["db"];
@@ -17,13 +17,12 @@ beforeAll(async () => {
 
 const env = process.env as Record<string, string | undefined>;
 const asUser = (email: string) => {
-  env.OWNER_EMAIL = email;
   env.E2E_ALLOW_FAKE = "1";
   env.E2E_FAKE_USER = email;
 };
 beforeEach(async () => {
   await db.execute(sql`truncate expenses, users cascade`);
-  asUser(OWNER);
+  asUser(ME);
 });
 afterEach(() => {
   delete env.E2E_FAKE_USER;
@@ -89,7 +88,7 @@ describe("offline API", () => {
     expect((await get()).expenses).toEqual([]);
     const { body } = await post({ saves: [{ ...lunch, amount: "1.00" }], deletes: [ID] });
     expect(Object.keys(body.refused)).toEqual([ID]);
-    asUser(OWNER);
+    asUser(ME);
     expect((await get()).expenses).toMatchObject([{ amountCents: 18500 }]);
   });
 

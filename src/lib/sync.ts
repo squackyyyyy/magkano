@@ -19,7 +19,7 @@ async function request(url: string, init?: RequestInit): Promise<{ status: "offl
   try {
     const res = await fetch(url, { ...init, cache: "no-store", redirect: "manual", signal: abort.signal });
     clearTimeout(timer);
-    // The only redirects are to sign-in and denied. 409: another account is signed in.
+    // The only redirect is to sign-in. 409: another account is signed in.
     if (res.type === "opaqueredirect" || res.status === 409) return { status: "signedOut" };
     if (!res.ok || !res.headers.get("content-type")?.includes("json")) return { status: "offline" };
     timer = setTimeout(() => abort.abort(), BODY_MS);

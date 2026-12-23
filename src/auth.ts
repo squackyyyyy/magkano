@@ -6,7 +6,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   callbacks: {
     ...authConfig.callbacks,
-    // The owner and invited friends only: see handleSignIn. Returning false sends the person to /denied with nothing written.
+    // Anyone with a verified Google address: see handleSignIn. Returning false sends the person to /denied with nothing written.
     signIn({ user, profile }) {
       return handleSignIn({
         email: user.email,

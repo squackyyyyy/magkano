@@ -1,10 +1,7 @@
 import Link from "next/link";
 import { signOut } from "@/auth";
-import { isOwnerEmail } from "@/lib/owner";
 import { requireUser } from "@/server/access";
-import { listInvites } from "@/server/invites";
 import { SetAccount } from "@/components/SetAccount";
-import { Friends } from "@/components/Friends";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ExportExpenses } from "@/components/ExportExpenses";
 import { BackIcon, SignOutIcon } from "@/components/Icons";
@@ -14,11 +11,9 @@ export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const me = await requireUser();
-  const isOwner = isOwnerEmail(me.email);
-  const invites = isOwner ? await listInvites() : null;
   return (
     <div className="shell">
-      <SetAccount id={me.id} isOwner={isOwner} />
+      <SetAccount id={me.id} />
       <header className="topbar">
         <Link href="/" className="action-btn" aria-label="Back" style={{ marginLeft: -10 }}>
           <BackIcon />
@@ -32,13 +27,6 @@ export default async function SettingsPage() {
           <ThemeToggle />
         </div>
       </section>
-
-      {invites && (
-        <section className="settings-group">
-          <h2 className="settings-group__title">Friends</h2>
-          <Friends invites={invites} />
-        </section>
-      )}
 
       <section className="settings-group">
         <h2 className="settings-group__title">Your data</h2>

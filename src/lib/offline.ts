@@ -64,7 +64,7 @@ function read<T>(key: string): T | null {
 export const currentAccount = () => (account ??= read<string>(ACCOUNT));
 
 /** The server says who is signed in. Before anything on the phone is read or sent for them. */
-export function setAccount(id: string, isOwner: boolean) {
+export function setAccount(id: string) {
   const before = read<string>(ACCOUNT);
   if (account === id && before === id) return;
   account = id;
@@ -74,9 +74,8 @@ export function setAccount(id: string, isOwner: boolean) {
       localStorage.removeItem(SYNCED_AT);
       localStorage.setItem(ACCOUNT, JSON.stringify(id));
     }
-    // Queued before friends could join, so without a name on it: the owner's.
-    if (isOwner)
-      for (const q of allQueued()) if (!q.user) localStorage.setItem(QUEUED + q.id, JSON.stringify({ ...q, user: id }));
+    // Queued when the app had a single user, so without a name on it.
+    for (const q of allQueued()) if (!q.user) localStorage.setItem(QUEUED + q.id, JSON.stringify({ ...q, user: id }));
   } catch {
     // Storage is blocked or full.
   }

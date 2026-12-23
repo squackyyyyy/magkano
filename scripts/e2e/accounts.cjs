@@ -1,7 +1,7 @@
-// Browser flow for friends: invite, two accounts on one phone (offline too), remove. Real sessions
+// Browser flow for two accounts on one phone, offline too, and how long sessions last. Real sessions
 // (cookies signed like Auth.js does after Google) against a throwaway dev server and database.
 //
-//   NODE_PATH=$(npm root -g) node scripts/e2e/friends.cjs [screenshot-dir]
+//   NODE_PATH=$(npm root -g) node scripts/e2e/accounts.cjs
 const { spawn } = require("node:child_process");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -11,8 +11,7 @@ const path = require("node:path");
 const { chromium, devices } = require("playwright");
 
 const ROOT = path.resolve(__dirname, "../..");
-const SHOTS = process.argv[2];
-const OWNER = { id: "11111111-1111-4111-8111-111111111111", email: "owner@example.test" };
+const ME = { id: "11111111-1111-4111-8111-111111111111", email: "me@example.test" };
 const FRIEND = { id: "22222222-2222-4222-8222-222222222222", email: "friend@example.test" };
 const SECRET = "dev-only-secret";
 const COOKIE = "authjs.session-token";
@@ -34,7 +33,7 @@ async function seed(dir) {
     await pg.exec(fs.readFileSync(path.join(ROOT, "drizzle", f), "utf8"));
     await pg.query(`insert into "__pglite_migrations" (name) values ($1)`, [f]);
   }
-  for (const u of [OWNER, FRIEND]) await pg.query("insert into users (id, email) values ($1, $2)", [u.id, u.email]);
+  for (const u of [ME, FRIEND]) await pg.query("insert into users (id, email) values ($1, $2)", [u.id, u.email]);
   await pg.close();
 }
 
@@ -48,7 +47,7 @@ async function seed(dir) {
     cwd: ROOT,
     detached: true,
     stdio: "ignore",
-    env: { ...process.env, NODE_ENV: "development", DATABASE_URL: `pglite:${path.join(tmp, "db")}`, AUTH_SECRET: SECRET, OWNER_EMAIL: OWNER.email, E2E_ALLOW_FAKE: "", E2E_FAKE_USER: "" },
+    env: { ...process.env, NODE_ENV: "development", DATABASE_URL: `pglite:${path.join(tmp, "db")}`, AUTH_SECRET: SECRET, E2E_ALLOW_FAKE: "", E2E_FAKE_USER: "" },
   });
   let browser;
   try {
@@ -64,17 +63,13 @@ async function seed(dir) {
     const errors = [];
     // The dev server's own reload tooling throws a bare Event while offline.
     p.on("pageerror", (e) => String(e) !== "Event" && errors.push(String(e)));
-    const shot = async (n) => {
-      if (!SHOTS) return;
-      await p.addStyleTag({ content: "nextjs-portal { display: none }" });
-      await p.waitForTimeout(700);
-      await p.screenshot({ path: path.join(SHOTS, n + ".png"), fullPage: true });
-    };
     const step = async (name, fn) => {
       await fn();
       console.log("PASS " + name);
     };
     const session = async (u, maxAge) => {
+      // Every answer renews the cookie, so a request still under way could bring the last person's back.
+      if (!ctx.isOffline) await p.goto(base + "/offline.html", { waitUntil: "networkidle" });
       const value = await encode({ token: { uid: u.id, email: u.email, sub: u.id }, secret: SECRET, salt: COOKIE, maxAge });
       await ctx.addCookies([{ name: COOKIE, value, url: base, httpOnly: true, sameSite: "Lax" }]);
     };
@@ -94,28 +89,8 @@ async function seed(dir) {
     };
     const copyOf = (u) => p.waitForFunction((id) => JSON.parse(localStorage.getItem("magkano:snapshot") || "{}").user === id, u.id);
 
-    await step("without an invite: refused", async () => {
-      await session(FRIEND);
-      await open();
-      await p.getByText("This account can’t sign in").waitFor();
-      await shot("denied");
-    });
-    await step("the owner invites", async () => {
-      await session(OWNER);
-      await open("/settings");
-      await p.getByLabel("Friend’s Google email").fill("nope");
-      await p.getByRole("button", { name: "Invite" }).click();
-      await p.getByText("Enter a valid email address.").waitFor();
-      await p.getByLabel("Friend’s Google email").fill("Friend@Example.test");
-      await p.getByRole("button", { name: "Invite" }).click();
-      await p.getByText("friend@example.test can sign in now").waitFor();
-      await p.getByText("Joined").waitFor();
-      await p.getByLabel("Friend’s Google email").fill("another.friend@example.test");
-      await p.getByRole("button", { name: "Invite" }).click();
-      await p.getByText("Hasn’t signed in yet").waitFor();
-      await shot("friends");
-    });
-    await step("the owner logs one expense online and one offline", async () => {
+    await step("I log one expense online and one offline", async () => {
+      await session(ME);
       await open();
       await p.evaluate(async () => {
         await navigator.serviceWorker.register("/sw.js");
@@ -124,11 +99,11 @@ async function seed(dir) {
       await p.waitForFunction(async () => !!(await caches.match("/offline", { ignoreVary: true })), null, { timeout: 60000 });
       await p.reload({ waitUntil: "networkidle" });
       await p.getByRole("button", { name: "Not now" }).click();
-      await add("100", "Owner online");
+      await add("100", "Mine online");
       await p.getByText("Expense added").waitFor();
-      await copyOf(OWNER);
+      await copyOf(ME);
       await offline(true);
-      await add("50", "Owner offline");
+      await add("50", "Mine offline");
       await p.getByText("Not synced yet").waitFor();
     });
     await step("the friend signs in on the same phone and sees none of it, online or offline", async () => {
@@ -141,19 +116,14 @@ async function seed(dir) {
       await offline(true);
       await open();
       await p.getByText("Friend online").waitFor();
-      assert.equal(await p.getByText(/^Owner/).count(), 0);
+      assert.equal(await p.getByText(/^Mine/).count(), 0);
       assert.match(await p.locator(".balance__amount").innerText(), /₱7\.00/);
     });
-    await step("the friend can't manage invites", async () => {
+    await step("the friend's export loads, also when Settings is the first page opened", async () => {
       await offline(false);
       // The offline page swaps itself for the real one first.
       await p.locator(".offline-note").waitFor({ state: "detached" });
       await p.waitForLoadState("networkidle");
-      await open("/settings");
-      await p.getByText(FRIEND.email).waitFor();
-      assert.equal(await p.getByText("Friends", { exact: true }).count(), 0);
-    });
-    await step("the friend's export loads, also when Settings is the first page opened", async () => {
       await p.evaluate(() => localStorage.removeItem("magkano:account"));
       await open("/settings");
       const answer = p.waitForResponse((r) => r.url().includes("/api/offline") && r.request().method() === "GET");
@@ -161,36 +131,26 @@ async function seed(dir) {
       const { expenses } = await (await answer).json();
       assert.deepEqual(expenses.map((e) => e.note), ["Friend online"]);
     });
-    await step("the owner is back: the unsent expense syncs to the owner", async () => {
-      await session(OWNER);
+    await step("I'm back: the unsent expense syncs to my account", async () => {
+      await session(ME);
       await open();
-      await p.getByText("Owner offline").waitFor();
+      await p.getByText("Mine offline").waitFor();
       await p.getByText("Not synced yet").waitFor({ state: "detached" });
       assert.equal(await p.getByText("Friend online").count(), 0);
-      const { expenses } = await (await ctx.request.get(`${base}/api/offline?user=${OWNER.id}`)).json();
-      assert.deepEqual(expenses.map((e) => e.note), ["Owner offline", "Owner online"]);
+      const { expenses } = await (await ctx.request.get(`${base}/api/offline?user=${ME.id}`)).json();
+      assert.deepEqual(expenses.map((e) => e.note), ["Mine offline", "Mine online"]);
       assert.equal((await ctx.request.get(`${base}/api/offline?user=${FRIEND.id}`)).status(), 409);
     });
     await step("a session lasts 30 days, counted again from every visit", async () => {
       const daysLeft = async () => ((await ctx.cookies(base)).find((c) => c.name === COOKIE).expires - Date.now() / 1000) / 86400;
-      await session(OWNER, 60 * 60 * 24); // one day left
+      await session(ME, 60 * 60 * 24); // one day left
       await open();
-      await p.getByText("Owner online").waitFor();
+      await p.getByText("Mine online").waitFor();
       assert.ok(Math.abs((await daysLeft()) - 30) < 0.1, `${await daysLeft()} days`);
-      await session(OWNER, -60);
+      await session(ME, -60);
       await open();
       await p.getByRole("button", { name: "Continue with Google" }).waitFor();
-      await session(OWNER);
-    });
-    await step("a removed friend is locked out", async () => {
-      await open("/settings");
-      await p.getByRole("button", { name: "Remove " + FRIEND.email }).click();
-      await shot("remove");
-      await p.getByRole("button", { name: "Remove", exact: true }).click();
-      await p.getByText("can’t sign in any more").waitFor();
-      await session(FRIEND);
-      await open();
-      await p.getByText("This account can’t sign in").waitFor();
+      await session(ME);
     });
     await step("no page errors", () => assert.deepEqual(errors, []));
   } finally {

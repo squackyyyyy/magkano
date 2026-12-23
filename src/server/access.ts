@@ -5,8 +5,6 @@ import { auth } from "@/auth";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
 import { fakeUserEmail } from "@/lib/fake-user";
-import { isOwnerEmail } from "@/lib/owner";
-import { mayUseApp } from "./invites";
 
 export type AppUser = { id: string; email: string; image: string | null };
 
@@ -30,19 +28,9 @@ const currentUser = cache(async function currentUser(): Promise<AppUser | null> 
   return row ?? null;
 });
 
-const mayUse = cache(mayUseApp);
-
-/** Every page and action. Sessions renew for as long as the app is used, so whether they may still use the app is re-checked on each request. */
+/** Every page and action. */
 export async function requireUser(): Promise<AppUser> {
   const u = await currentUser();
   if (!u) redirect("/signin");
-  if (!(await mayUse(u.email))) redirect("/denied");
-  return u;
-}
-
-/** Actions only the owner may do. */
-export async function requireOwner(): Promise<AppUser> {
-  const u = await requireUser();
-  if (!isOwnerEmail(u.email)) redirect("/denied");
   return u;
 }

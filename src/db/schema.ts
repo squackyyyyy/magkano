@@ -10,13 +10,6 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** Google accounts the owner let in. The owner (OWNER_EMAIL) needs no row. */
-export const invites = pgTable("invites", {
-  /** Lowercase. */
-  email: text("email").primaryKey(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
 export const expenses = pgTable(
   "expenses",
   {

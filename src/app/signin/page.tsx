@@ -18,8 +18,7 @@ export default function SignInPage() {
           style={{ marginTop: "var(--space-400)" }}
           action={async () => {
             "use server";
-            // Always ask which account: someone refused with one address must be able to pick another.
-            await signIn("google", { redirectTo: "/" }, { prompt: "select_account" });
+            await signIn("google", { redirectTo: "/" });
           }}
         >
           <PendingButton className="btn btn--outline btn--block">
