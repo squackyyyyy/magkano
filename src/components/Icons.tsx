@@ -74,6 +74,12 @@ export const RefreshIcon = (p: P) => (
     <path d="M20 11a8 8 0 0 0-14.7-4.3L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.7 4.3l1.3-1.8M20 20v-4.5h-4.5" />
   </svg>
 );
+export const PersonIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <circle cx="12" cy="8.5" r="3.5" />
+    <path d="M5 20a7 7 0 0 1 14 0" />
+  </svg>
+);
 export const OfflineIcon = (p: P) => (
   <svg {...base} {...p}>
     <path d="M4 4l16 16M8.6 8.2A6 6 0 0 0 6.6 11 4 4 0 0 0 7 19h11M11.5 7a6 6 0 0 1 6.4 5.1A3.5 3.5 0 0 1 20.8 17" />

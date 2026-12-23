@@ -12,6 +12,7 @@ import { todayLocal, withPlaceholder } from "@/lib/present";
 import { byCategory, dayLabel, groupByDay, rangeText, shareText, sumCents } from "@/lib/summary";
 import { sameTag } from "@/lib/tags";
 import type { ExpenseItem, TagTotal } from "@/server/queries";
+import { Avatar } from "./Avatar";
 import { CategoryIcon } from "./CategoryIcon";
 import { ExpenseSheet } from "./ExpenseSheet";
 import { HomeReminder } from "./HomeReminder";
@@ -192,10 +193,7 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday, o
         <Link href="/settings" className="action-btn" aria-label="Settings">
           <SettingsIcon />
         </Link>
-        {image && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className="avatar" src={image} alt="" width={32} height={32} referrerPolicy="no-referrer" />
-        )}
+        <Avatar key={String(offline)} image={offline ? null : image} />
       </header>
 
       <PullToRefresh onRefresh={pullRefresh} />
