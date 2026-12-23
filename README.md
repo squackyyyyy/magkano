@@ -1,0 +1,69 @@
+# Magkano
+
+A private, mobile-first PWA for logging what you spend. Tap +, type an amount, pick a category, done.
+It shows each month's total, today's spending, a day-by-day list and where the money went by category.
+
+One person, one Google account. Same stack and design as the debt ledger: Next.js (App Router), Auth.js,
+Drizzle ORM and Neon Postgres, a Spectrum 2-style UI in Source Sans 3, light/dark/system themes,
+installable; deploys to Vercel. Not indexed by search engines.
+
+## Setup
+
+### 1. Database (Neon)
+
+Create a **new** Neon database or project. Don't reuse the debt ledger's: both apps have `users` and `expenses` tables.
+Then run the migration (or paste `drizzle/0000_init.sql` into the Neon SQL Editor):
+
+```bash
+npm install
+DATABASE_URL="<Neon connection string>" npx drizzle-kit migrate
+```
+
+### 2. Google OAuth client
+
+In Google Cloud Console -> **APIs & Services -> Credentials**, create an OAuth client ID (**Web application**), or add
+to the debt ledger's client, with these authorized redirect URIs:
+
+- `http://localhost:3000/api/auth/callback/google`
+- `https://<your-vercel-domain>/api/auth/callback/google`
+
+While the consent screen is in "Testing", your Google address must be a test user.
+
+### 3. Deploy to Vercel
+
+Import this repository in Vercel, add these environment variables and deploy. Then add the production callback URL (step 2).
+
+| Name | What |
+| --- | --- |
+| `DATABASE_URL` | Neon pooled connection string |
+| `AUTH_SECRET` | `openssl rand -base64 32` |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | from step 2 |
+| `OWNER_EMAIL` | the one Google address that can sign in |
+
+## Good to know
+
+- Amounts are whole cents in one currency, set in `src/lib/currency.ts` (PHP).
+- Categories live in `src/lib/categories.ts`, their icons in `src/components/CategoryIcon.tsx`. Adding one needs no migration.
+- "Today" and "this month" follow the device's time zone. Future dates are refused.
+
+## Local development
+
+No Neon or Google needed: use an in-process PGlite database and a fake login (both refused in production).
+
+```bash
+DATABASE_URL=pglite:memory AUTH_SECRET=dev-only-secret OWNER_EMAIL=me@example.test \
+  E2E_ALLOW_FAKE=1 E2E_FAKE_USER=me@example.test npm run dev
+```
+
+`DATABASE_URL=pglite:<directory>` keeps the data between restarts. Migrations in `drizzle/` are applied automatically.
+
+## Checks
+
+```bash
+npm test                 # unit tests
+npx tsc --noEmit         # types
+npm run lint
+DATABASE_URL=pglite:memory npm run build
+NODE_PATH=$(npm root -g) node scripts/e2e/expenses.cjs   # browser flow (needs Playwright installed globally)
+npm run check:pwa        # PWA check against a running production server (BASE_URL, default http://localhost:3000)
+```

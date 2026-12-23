@@ -1,0 +1,318 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useOptimistic, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { CATEGORY_LABELS } from "@/lib/categories";
+import { CURRENCY } from "@/lib/currency";
+import { formatMoney } from "@/lib/money";
+import { monthLabel, monthOf, shiftMonth } from "@/lib/month";
+import { todayLocal, withPlaceholder } from "@/lib/present";
+import { byCategory, dayLabel, groupByDay, shareText, sumCents } from "@/lib/summary";
+import type { ExpenseItem } from "@/server/queries";
+import { CategoryIcon } from "./CategoryIcon";
+import { ExpenseSheet } from "./ExpenseSheet";
+import { HomeReminder } from "./HomeReminder";
+import { AddIcon, BackIcon, ChevronIcon, RefreshIcon, SettingsIcon } from "./Icons";
+import { PullToRefresh } from "./PullToRefresh";
+import { SegmentedControl } from "./SegmentedControl";
+import { Bone, ListSkeleton, RefreshSkeleton, SkeletonRow } from "./Skeleton";
+import { Toast, type ToastMsg } from "./Toast";
+import { Tray } from "./Tray";
+import { useLiveData } from "./useLiveData";
+
+type Props = {
+  /** The shown month's expenses; near a month's edge possibly the neighbouring month's too. */
+  expenses: ExpenseItem[];
+  /** The month asked for in the address, or null for the current one. */
+  month: string | null;
+  image: string | null;
+  serverToday: string;
+};
+
+type Tab = "expenses" | "categories";
+type TrayState = { mode: "add" } | { mode: "edit"; id: string } | null;
+
+const money = (cents: number) => formatMoney(cents, CURRENCY);
+
+// "Today" is the device's date. It is re-read on every render (at least every 30s, see useLiveData).
+const noSubscription = () => () => {};
+const readToday = () => todayLocal();
+
+export function ExpensesView({ expenses, month, image, serverToday }: Props) {
+  const router = useRouter();
+  const today = useSyncExternalStore(noSubscription, readToday, () => serverToday);
+  const thisMonth = monthOf(today);
+  const shown = month ?? thisMonth;
+  const items = expenses.filter((e) => monthOf(e.occurredOn) === shown);
+  const total = sumCents(items);
+
+  const [tab, setTab] = useState<Tab>("expenses");
+  const [tray, setTray] = useState<TrayState>(null);
+  const trayOpen = useRef(false);
+  trayOpen.current = !!tray;
+  // Don't poll while a sheet is open; foreground/online refreshes still run.
+  const { refresh, refreshing, pullRefresh, pulledRefreshing } = useLiveData(() => trayOpen.current);
+  const [toast, setToast] = useState<ToastMsg>(null);
+  const clearToast = useCallback(() => setToast(null), []);
+
+  // Changing month: the heading changes at once, the rest is a skeleton until the data lands.
+  const [heading, setHeading] = useOptimistic(shown);
+  const [turning, turn] = useTransition();
+  const goTo = (m: string) =>
+    turn(() => {
+      setHeading(m);
+      router.replace(m === thisMonth ? "/" : `/?month=${m}`, { scroll: false });
+    });
+  const loading = turning || pulledRefreshing;
+
+  const openItem = tray?.mode === "edit" ? items.find((e) => e.id === tray.id) : undefined;
+  // The expense that's open here was deleted on another device: close it and say why.
+  const missing = tray?.mode === "edit" && !openItem;
+  useEffect(() => {
+    if (!missing) return;
+    setTray(null);
+    setToast({ text: "This expense is no longer here", tone: "neutral" });
+  }, [missing]);
+
+  // A new expense: the sheet hides as soon as it's sent and a placeholder row stands in where it
+  // will land, until it's in the list; then that row is tinted for a moment. A failed save shows
+  // the sheet again (still mounted, so nothing typed is lost) with the error.
+  const [savingOn, setSavingOn] = useState<string | null>(null); // date of the expense being saved
+  const saving = savingOn !== null;
+  const [landed, setLanded] = useState<{ id: string; occurredOn: string } | null>(null);
+  const arrived = !!landed && items.some((e) => e.id === landed.id);
+  const waitingOn = savingOn ?? (landed && !arrived ? landed.occurredOn : null);
+  const placeholderOn = waitingOn && monthOf(waitingOn) === shown ? waitingOn : null;
+  const entries = withPlaceholder(items, placeholderOn);
+  useEffect(() => {
+    if (placeholderOn) scrollToView(document.querySelector(".new-item"));
+  }, [placeholderOn]);
+  useEffect(() => {
+    if (!landed) return;
+    if (arrived) scrollToView(document.getElementById(`item-${landed.id}`));
+    // Clear the tint after it plays; give up on the placeholder if the expense never shows up.
+    const t = setTimeout(() => setLanded(null), arrived ? 2000 : 8000);
+    return () => clearTimeout(t);
+  }, [landed, arrived]);
+
+  // No other sheet while a hidden one is still saving.
+  const openTray = (t: TrayState) => {
+    if (!saving) setTray(t);
+  };
+  const startSaving = (occurredOn: string) => {
+    setTab("expenses");
+    setSavingOn(occurredOn);
+  };
+  const failed = () => {
+    setSavingOn(null);
+    // Once the sheet is back, bring its error into view.
+    setTimeout(() => document.querySelector(".tray .help--error")?.scrollIntoView({ block: "nearest" }), 50);
+  };
+  const saved = ({ id, occurredOn, isNew }: { id: string; occurredOn: string; isNew: boolean }) => {
+    setTray(null);
+    setSavingOn(null);
+    const elsewhere = monthOf(occurredOn) !== shown;
+    if (isNew && !elsewhere) setLanded({ id, occurredOn });
+    setToast({ text: elsewhere ? `Saved to ${monthLabel(monthOf(occurredOn))}` : isNew ? "Expense added" : "Changes saved", tone: "neutral" });
+  };
+  const deleted = () => {
+    setTray(null);
+    setToast({ text: "Expense deleted", tone: "neutral" });
+  };
+
+  return (
+    <div className="shell shell--fab">
+      <header className="topbar">
+        <h1 className="topbar__title">Magkano</h1>
+        <button type="button" className="action-btn" aria-label={refreshing ? "Refreshing" : "Refresh"} onClick={refresh} disabled={refreshing}>
+          <span className={`refresh-icon ${refreshing ? "is-spinning" : ""}`}>
+            <RefreshIcon />
+          </span>
+        </button>
+        <Link href="/settings" className="action-btn" aria-label="Settings">
+          <SettingsIcon />
+        </Link>
+        {image && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="avatar" src={image} alt="" width={32} height={32} referrerPolicy="no-referrer" />
+        )}
+      </header>
+
+      <PullToRefresh onRefresh={pullRefresh} />
+
+      <HomeReminder />
+
+      <section className="card balance" aria-label="Month total">
+        <div className="month-nav">
+          <button type="button" className="action-btn" aria-label="Previous month" onClick={() => goTo(shiftMonth(heading, -1))}>
+            <BackIcon />
+          </button>
+          <h2 className="month-nav__label" aria-live="polite">
+            {monthLabel(heading)}
+          </h2>
+          <button type="button" className="action-btn" aria-label="Next month" onClick={() => goTo(shiftMonth(heading, 1))} disabled={heading >= thisMonth}>
+            <ChevronIcon />
+          </button>
+        </div>
+        {loading ? (
+          <TotalSkeleton />
+        ) : (
+          <div aria-live="polite">
+            <p className="balance__amount">
+              <span className="visually-hidden">Spent </span>
+              {money(total)}
+            </p>
+            <p className="balance__label">
+              {shown === thisMonth ? `${money(sumCents(items.filter((e) => e.occurredOn === today)))} today` : countText(items.length)}
+            </p>
+          </div>
+        )}
+      </section>
+
+      <div style={{ marginTop: "var(--space-500)" }}>
+        <SegmentedControl<Tab>
+          name="tab"
+          label="View"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "expenses", label: "Expenses" },
+            { value: "categories", label: "Categories" },
+          ]}
+        />
+      </div>
+
+      <div style={{ marginTop: "var(--space-500)" }}>
+        {loading ? (
+          <RefreshSkeleton>
+            <ListSkeleton />
+          </RefreshSkeleton>
+        ) : entries.length === 0 ? (
+          <div className="empty">
+            <p className="empty__title">Nothing logged {shown === thisMonth ? "this month" : `in ${monthLabel(shown)}`}</p>
+            <p className="help">Tap the + button to add an expense.</p>
+          </div>
+        ) : tab === "expenses" ? (
+          <section aria-label="Expenses">
+            {groupByDay(entries).map(({ day, items: rows }) => {
+              const real = rows.filter((r): r is ExpenseItem => !("placeholder" in r));
+              return (
+                <div key={day} className="month">
+                  <h3 className="month__label day-label">
+                    {dayLabel(day, today)}
+                    {real.length > 0 && <span className="day-label__total">{money(sumCents(real))}</span>}
+                  </h3>
+                  <ul className="card list">
+                    {rows.map((item) =>
+                      "placeholder" in item ? (
+                        <NewItemPlaceholder key="new" />
+                      ) : (
+                        <li key={item.id} id={`item-${item.id}`} className={arrived && item.id === landed?.id ? "is-new" : undefined}>
+                          <ExpenseRow item={item} onClick={() => openTray({ mode: "edit", id: item.id })} />
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                </div>
+              );
+            })}
+          </section>
+        ) : (
+          <section aria-label="Categories">
+            <ul className="card list">
+              {byCategory(items).map((c) => (
+                <li key={c.category} className="static-row">
+                  <span className="row__icon" aria-hidden>
+                    <CategoryIcon id={c.category} />
+                  </span>
+                  <span className="row__main">
+                    <span className="category-line">
+                      <span className="row__title">{CATEGORY_LABELS[c.category]}</span>
+                      <span className="row__amount">{money(c.cents)}</span>
+                    </span>
+                    <span className="share-bar" aria-hidden>
+                      <span style={{ width: `${c.share * 100}%` }} />
+                    </span>
+                    <span className="category-line row__meta">
+                      <span>{countText(c.count)}</span>
+                      <span>{shareText(c.share)}</span>
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+
+      <button type="button" className="btn btn--accent fab" aria-label="Add expense" onClick={() => openTray({ mode: "add" })}>
+        <AddIcon />
+      </button>
+
+      <Tray open={!!tray && !missing && !saving} keepContent={saving} onClose={() => setTray(null)} title={tray?.mode === "edit" ? "Edit expense" : "Add expense"}>
+        {tray?.mode === "add" && <ExpenseSheet key="add" onSaved={saved} onDeleted={deleted} onSaving={startSaving} onFailed={failed} />}
+        {openItem && <ExpenseSheet key={openItem.id} expense={openItem} onSaved={saved} onDeleted={deleted} />}
+      </Tray>
+
+      <Toast msg={toast} onDone={clearToast} />
+    </div>
+  );
+}
+
+const countText = (n: number) => `${n} ${n === 1 ? "expense" : "expenses"}`;
+
+function ExpenseRow({ item, onClick }: { item: ExpenseItem; onClick: () => void }) {
+  const label = CATEGORY_LABELS[item.category];
+  return (
+    <button type="button" className="row" onClick={onClick}>
+      <span className="row__icon" aria-hidden>
+        <CategoryIcon id={item.category} />
+      </span>
+      <span className="row__main">
+        <span className="row__title">
+          <span className="row__text">{item.note || label}</span>
+        </span>
+        {item.note && <span className="row__meta">{label}</span>}
+      </span>
+      <span className="row__amount">{money(item.amountCents)}</span>
+    </button>
+  );
+}
+
+/** Same height as the total and the line under it, so the card doesn't jump. */
+function TotalSkeleton() {
+  return (
+    <div className="skeleton-stack" style={{ gap: "var(--space-100)" }} aria-hidden>
+      <Bone w={190} h={48} />
+      <Bone w={110} h={26} />
+    </div>
+  );
+}
+
+/**
+ * Bring an element to the middle of the screen if any of it is hidden: under the top bar, or
+ * near the bottom where the add button and toast sit. No animation with reduced motion.
+ */
+function scrollToView(el: Element | null) {
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const top = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+  if (r.top >= top && r.bottom <= window.innerHeight - 160) return;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+}
+
+/** Stands in for a new expense while it saves. */
+function NewItemPlaceholder() {
+  return (
+    <li className="new-item">
+      <span className="visually-hidden" role="status">
+        Saving…
+      </span>
+      <div aria-hidden>
+        <SkeletonRow titleW="60%" />
+      </div>
+    </li>
+  );
+}

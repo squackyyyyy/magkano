@@ -1,0 +1,163 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { deleteExpense, saveExpense } from "@/app/actions/expenses";
+import { CATEGORY_IDS, CATEGORY_LABELS, type CategoryId } from "@/lib/categories";
+import { CURRENCY } from "@/lib/currency";
+import { currencySymbol, parseAmount } from "@/lib/money";
+import { centsToInput, todayLocal } from "@/lib/present";
+import { dateSchema, NOTE_MAX } from "@/lib/validation";
+import type { ExpenseItem } from "@/server/queries";
+import { CategoryIcon } from "./CategoryIcon";
+import { DeleteConfirm, FieldError } from "./SheetParts";
+import { Spinner } from "./Spinner";
+
+type Props = {
+  expense?: ExpenseItem;
+  onSaved: (saved: { id: string; occurredOn: string; isNew: boolean }) => void;
+  onDeleted: () => void;
+  /** New expenses only: the save started. The page hides the sheet and shows a placeholder row. */
+  onSaving?: (occurredOn: string) => void;
+  /** New expenses only: the save failed. The page shows the sheet again, with the error. */
+  onFailed?: () => void;
+};
+
+type Errors = Partial<Record<"amount" | "category" | "date" | "form", string>>;
+
+const TRY_AGAIN = "Something went wrong. Try again.";
+
+export function ExpenseSheet({ expense, onSaved, onDeleted, onSaving, onFailed }: Props) {
+  const editing = !!expense;
+  const [amount, setAmount] = useState(expense ? centsToInput(expense.amountCents) : "");
+  const [category, setCategory] = useState<CategoryId | null>(expense?.category ?? null);
+  const [note, setNote] = useState(expense?.note ?? "");
+  const [occurredOn, setOccurredOn] = useState(expense?.occurredOn ?? todayLocal());
+  const [errors, setErrors] = useState<Errors>({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pending, start] = useTransition();
+  const saving = pending && !confirmDelete;
+
+  const clear = (k: keyof Errors) => setErrors((e) => (e[k] || e.form ? { ...e, [k]: undefined, form: undefined } : e));
+
+  // onSubmit (not `action=`) so React doesn't reset the inputs when saving fails.
+  const submit = (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const e: Errors = {};
+    const a = parseAmount(amount);
+    if (!a.ok) e.amount = a.error;
+    if (!category) e.category = "Choose a category.";
+    if (!dateSchema.safeParse(occurredOn).success) e.date = "Pick a valid date.";
+    else if (occurredOn > todayLocal()) e.date = "Pick today or an earlier date.";
+    setErrors(e);
+    if (!category || Object.keys(e).length) return;
+    if (!editing) onSaving?.(occurredOn);
+    start(async () => {
+      try {
+        const r = await saveExpense({ id: expense?.id, amount, category, note, occurredOn });
+        if (r.ok) return onSaved({ id: r.id, occurredOn, isNew: !editing });
+        setErrors({ form: r.error });
+      } catch {
+        setErrors({ form: TRY_AGAIN });
+      }
+      if (!editing) onFailed?.();
+    });
+  };
+
+  const remove = () => {
+    start(async () => {
+      try {
+        const r = await deleteExpense(expense!.id);
+        if (r.ok) onDeleted();
+        else setErrors({ form: r.error });
+      } catch {
+        setErrors({ form: TRY_AGAIN });
+      }
+    });
+  };
+
+  return (
+    <form onSubmit={submit} className="sheet-form" noValidate>
+      <fieldset className="sheet-form" disabled={pending}>
+        <div className="field">
+          <div className="amount">
+            <span className="amount__symbol" aria-hidden>
+              {currencySymbol(CURRENCY)}
+            </span>
+            <input
+              className="amount__input"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="0.00"
+              value={amount}
+              onChange={(e) => {
+                setAmount(e.target.value);
+                clear("amount");
+              }}
+              aria-label={`Amount in ${CURRENCY}`}
+              aria-invalid={errors.amount ? true : undefined}
+              aria-describedby={errors.amount ? "exp-amount-err" : undefined}
+              data-autofocus={editing ? undefined : true}
+            />
+          </div>
+          <FieldError id="exp-amount-err" text={errors.amount} center />
+        </div>
+
+        <div className="field">
+          <span className="field__label" id="category-label">
+            Category
+          </span>
+          <div className="categories" role="radiogroup" aria-labelledby="category-label" aria-describedby={errors.category ? "exp-category-err" : undefined}>
+            {CATEGORY_IDS.map((id) => (
+              <label key={id} className="category">
+                <input
+                  type="radio"
+                  name="category"
+                  value={id}
+                  checked={category === id}
+                  onChange={() => {
+                    setCategory(id);
+                    clear("category");
+                  }}
+                />
+                <CategoryIcon id={id} />
+                {CATEGORY_LABELS[id]}
+              </label>
+            ))}
+          </div>
+          <FieldError id="exp-category-err" text={errors.category} />
+        </div>
+
+        <label className="field">
+          <span className="field__label">Note (optional)</span>
+          <input className="field__input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={NOTE_MAX} placeholder="Lunch, Grab, load…" />
+        </label>
+
+        <label className="field">
+          <span className="field__label">Date</span>
+          <input
+            className="field__input"
+            type="date"
+            value={occurredOn}
+            max={todayLocal()}
+            onChange={(e) => {
+              setOccurredOn(e.target.value);
+              clear("date");
+            }}
+            aria-invalid={errors.date ? true : undefined}
+            aria-describedby={errors.date ? "exp-date-err" : undefined}
+          />
+          <FieldError id="exp-date-err" text={errors.date} />
+        </label>
+      </fieldset>
+
+      <FieldError text={errors.form} />
+
+      <button type="submit" className={`btn btn--accent btn--block${saving ? " is-pending" : ""}`} disabled={pending} aria-busy={saving}>
+        {saving && <Spinner />}
+        {saving ? "Saving…" : editing ? "Save changes" : "Add expense"}
+      </button>
+
+      {editing && <DeleteConfirm what="expense" open={confirmDelete} setOpen={setConfirmDelete} onDelete={remove} pending={pending} />}
+    </form>
+  );
+}
