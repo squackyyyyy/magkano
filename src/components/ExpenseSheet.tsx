@@ -5,8 +5,9 @@ import { deleteExpense, saveExpense } from "@/app/actions/expenses";
 import { CATEGORY_IDS, CATEGORY_LABELS, type CategoryId } from "@/lib/categories";
 import { CURRENCY } from "@/lib/currency";
 import { currencySymbol, parseAmount } from "@/lib/money";
+import { discard, dropSent, enqueue, findQueued, removeQueued } from "@/lib/offline";
 import { centsToInput, todayLocal } from "@/lib/present";
-import { sameTag, suggestTags } from "@/lib/tags";
+import { cleanTag, sameTag, suggestTags } from "@/lib/tags";
 import { dateSchema, NOTE_MAX, TAG_MAX } from "@/lib/validation";
 import type { ExpenseItem } from "@/server/queries";
 import { CategoryIcon } from "./CategoryIcon";
@@ -19,10 +20,12 @@ type Props = {
   tags: string[];
   /** The tag a new expense starts with. */
   initialTag?: string;
+  /** Try to send what's queued on the phone. Resolves when it's sent, or once it's clear it has to wait. */
+  onQueued: () => Promise<void>;
   onSaved: (saved: { id: string; occurredOn: string; tag: string; isNew: boolean }) => void;
   onDeleted: () => void;
   /** New expenses only: the save started. The page hides the sheet and shows a placeholder row. */
-  onSaving?: (expense: { occurredOn: string; tag: string }) => void;
+  onSaving?: (expense: { id: string; occurredOn: string; tag: string }) => void;
   /** New expenses only: the save failed. The page shows the sheet again, with the error. */
   onFailed?: () => void;
 };
@@ -30,8 +33,9 @@ type Props = {
 type Errors = Partial<Record<"amount" | "category" | "date" | "form", string>>;
 
 const TRY_AGAIN = "Something went wrong. Try again.";
+const NEEDS_INTERNET = "Couldn’t reach Magkano. Changing a synced expense needs internet.";
 
-export function ExpenseSheet({ expense, tags, initialTag = "", onSaved, onDeleted, onSaving, onFailed }: Props) {
+export function ExpenseSheet({ expense, tags, initialTag = "", onQueued, onSaved, onDeleted, onSaving, onFailed }: Props) {
   const editing = !!expense;
   const [amount, setAmount] = useState(expense ? centsToInput(expense.amountCents) : "");
   const [category, setCategory] = useState<CategoryId | null>(expense?.category ?? null);
@@ -55,28 +59,51 @@ export function ExpenseSheet({ expense, tags, initialTag = "", onSaved, onDelete
     if (!dateSchema.safeParse(occurredOn).success) e.date = "Pick a valid date.";
     else if (occurredOn > todayLocal()) e.date = "Pick today or an earlier date.";
     setErrors(e);
-    if (!category || Object.keys(e).length) return;
-    if (!editing) onSaving?.({ occurredOn, tag });
+    if (!a.ok || !category || Object.keys(e).length) return;
+    const id = expense?.id ?? crypto.randomUUID();
+    if (!editing) onSaving?.({ id, occurredOn, tag });
     start(async () => {
       try {
-        const r = await saveExpense({ id: expense?.id, amount, category, note, tag, occurredOn });
-        if (r.ok) return onSaved({ id: r.id, occurredOn, tag, isNew: !editing });
-        setErrors({ form: r.error });
+        // New expenses go through the phone's queue, so one is never lost to a bad connection.
+        // One that's still in the queue is changed there.
+        if (!editing || findQueued(id)) {
+          const spelling = tags.find((t) => sameTag(t, tag)) ?? cleanTag(tag);
+          enqueue({ id, amountCents: a.cents, category, note: note.trim(), tag: spelling, occurredOn });
+          await onQueued();
+          const refused = findQueued(id)?.error;
+          if (!refused) return onSaved({ id, occurredOn, tag, isNew: !editing });
+          // The sheet shows the reason; adding again starts over.
+          if (!editing) removeQueued(id);
+          setErrors({ form: refused });
+        } else {
+          const r = await saveExpense({ id, amount, category, note, tag, occurredOn });
+          if (r.ok) {
+            dropSent([id]);
+            return onSaved({ id, occurredOn, tag, isNew: false });
+          }
+          setErrors({ form: r.error });
+        }
       } catch {
-        setErrors({ form: TRY_AGAIN });
+        setErrors({ form: editing ? NEEDS_INTERNET : TRY_AGAIN });
       }
       if (!editing) onFailed?.();
     });
   };
 
   const remove = () => {
+    if (findQueued(expense!.id)) {
+      onDeleted();
+      return discard(expense!.id);
+    }
     start(async () => {
       try {
         const r = await deleteExpense(expense!.id);
-        if (r.ok) onDeleted();
-        else setErrors({ form: r.error });
+        if (r.ok) {
+          dropSent([expense!.id]);
+          onDeleted();
+        } else setErrors({ form: r.error });
       } catch {
-        setErrors({ form: TRY_AGAIN });
+        setErrors({ form: NEEDS_INTERNET });
       }
     });
   };

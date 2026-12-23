@@ -6,6 +6,7 @@ import { useCallback, useEffect, useOptimistic, useRef, useState, useSyncExterna
 import { CATEGORY_LABELS } from "@/lib/categories";
 import { CURRENCY } from "@/lib/currency";
 import { formatMoney } from "@/lib/money";
+import { readOverlay, readSnapshot, subscribe, tagTotals, withQueued, type Overlaid } from "@/lib/offline";
 import { monthLabel, monthOf, shiftMonth } from "@/lib/month";
 import { todayLocal, withPlaceholder } from "@/lib/present";
 import { byCategory, dayLabel, groupByDay, rangeText, shareText, sumCents } from "@/lib/summary";
@@ -16,11 +17,12 @@ import { ExpenseSheet } from "./ExpenseSheet";
 import { HomeReminder } from "./HomeReminder";
 import { AddIcon, BackIcon, ChevronIcon, RefreshIcon, SettingsIcon, TagIcon } from "./Icons";
 import { PullToRefresh } from "./PullToRefresh";
+import { OfflineNote } from "./OfflineNote";
 import { SegmentedControl } from "./SegmentedControl";
 import { Bone, ListSkeleton, RefreshSkeleton, SkeletonRow } from "./Skeleton";
 import { Toast, type ToastMsg } from "./Toast";
 import { Tray } from "./Tray";
-import { useLiveData } from "./useLiveData";
+import { useSync } from "./useSync";
 
 type Props = {
   /** The shown tag's expenses, or the shown month's; near a month's edge possibly the neighbouring month's too. */
@@ -33,27 +35,36 @@ type Props = {
   tag: string | null;
   image: string | null;
   serverToday: string;
+  /**
+   * The page the phone shows when it can't load the real one: `expenses` is everything on the phone
+   * as of the last sync, and moving around stays on this page.
+   */
+  offlineCopy?: boolean;
 };
 
 type Tab = "expenses" | "categories" | "tags";
 type Dated = { occurredOn: string; tag: string };
+type Row = ExpenseItem | Overlaid;
 type TrayState = { mode: "add" } | { mode: "edit"; id: string } | null;
 
 const money = (cents: number) => formatMoney(cents, CURRENCY);
 
-// "Today" is the device's date. It is re-read on every render (at least every 30s, see useLiveData).
+// "Today" is the device's date. It is re-read on every render (at least every 30s, see useSync).
 const noSubscription = () => () => {};
 const readToday = () => todayLocal();
+const NOTHING: Overlaid[] = [];
+const isQueued = (e: Row): e is Overlaid => "at" in e && !("sent" in e);
 
-export function ExpensesView({ expenses, tags, month, tag, image, serverToday }: Props) {
+export function ExpensesView({ expenses, tags, month, tag, image, serverToday, offlineCopy = false }: Props) {
   const router = useRouter();
   const today = useSyncExternalStore(noSubscription, readToday, () => serverToday);
   const thisMonth = monthOf(today);
   const shown = month ?? thisMonth;
   /** Does an expense belong on this screen? */
   const fits = (e: Dated) => (tag ? sameTag(e.tag, tag) : monthOf(e.occurredOn) === shown);
-  const items = expenses.filter(fits);
-  const total = sumCents(items);
+  // Expenses logged on this phone show at once, on top of what the server knows.
+  const overlay = useSyncExternalStore(subscribe, readOverlay, () => NOTHING);
+  const waiting = overlay.filter((e) => isQueued(e) && !e.deleted).length;
 
   // The month's tab is kept while a tag is open, so going back returns to the list of tags.
   const [monthTab, setMonthTab] = useState<Tab>("expenses");
@@ -64,29 +75,47 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday }:
   const trayOpen = useRef(false);
   trayOpen.current = !!tray;
   // Don't poll while a sheet is open; foreground/online refreshes still run.
-  const { refresh, refreshing, pullRefresh, pulledRefreshing } = useLiveData(() => trayOpen.current);
+  const { refresh, refreshing, pullRefresh, pulledRefreshing, offline, sendQueued, updateCopy } = useSync({ offlineCopy, sheetOpen: () => trayOpen.current });
   const [toast, setToast] = useState<ToastMsg>(null);
   const clearToast = useCallback(() => setToast(null), []);
 
   // Changing month or tag: the heading changes at once, the rest is a skeleton until the data lands.
   const [heading, setHeading] = useOptimistic({ month: shown, tag });
   const [turning, turn] = useTransition();
+  const go = (url: string, how: "push" | "replace") => {
+    // Next picks the change up from the address without asking the server.
+    if (offlineCopy) window.history[how === "push" ? "pushState" : "replaceState"](null, "", url);
+    // A real page load, which falls back to the offline copy.
+    else if (offline) window.location.assign(url);
+    else if (how === "push") router.push(url);
+    else router.replace(url, { scroll: false });
+  };
   const goTo = (m: string) =>
     turn(() => {
       setHeading({ month: m, tag: null });
-      router.replace(m === thisMonth ? "/" : `/?month=${m}`, { scroll: false });
+      go(m === thisMonth ? "/" : `/?month=${m}`, "replace");
     });
   const openTag = (t: string) => {
     setTagTab("expenses");
     turn(() => {
       setHeading({ month: shown, tag: t });
       // The month stays in the address, for the way back. Pushed, so the phone's own back works too.
-      router.push(`/?${new URLSearchParams({ ...(month && { month }), tag: t })}`);
+      go(`/?${new URLSearchParams({ ...(month && { month }), tag: t })}`, "push");
     });
   };
   const loading = turning || pulledRefreshing;
 
-  const tagNames = tags.map((t) => t.tag);
+  // A new expense: the sheet hides as soon as it's sent and a placeholder row stands in where it
+  // will land, until it's in the list; then that row is tinted for a moment. A failed save shows
+  // the sheet again (still mounted, so nothing typed is lost) with the error.
+  const [savingOn, setSavingOn] = useState<(Dated & { id: string }) | null>(null); // the expense being saved
+  const saving = savingOn !== null;
+  const items = withQueued(expenses, overlay).filter((e) => fits(e) && e.id !== savingOn?.id);
+  const total = sumCents(items);
+  const copy = overlay.length ? readSnapshot() : null;
+  const allTags = copy ? tagTotals(withQueued(copy.expenses, overlay)) : tags;
+  const tagNames = allTags.map((t) => t.tag);
+
   const openItem = tray?.mode === "edit" ? items.find((e) => e.id === tray.id) : undefined;
   // The expense that's open here was deleted on another device: close it and say why.
   const missing = tray?.mode === "edit" && !openItem;
@@ -96,11 +125,6 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday }:
     setToast({ text: "This expense is no longer here", tone: "neutral" });
   }, [missing]);
 
-  // A new expense: the sheet hides as soon as it's sent and a placeholder row stands in where it
-  // will land, until it's in the list; then that row is tinted for a moment. A failed save shows
-  // the sheet again (still mounted, so nothing typed is lost) with the error.
-  const [savingOn, setSavingOn] = useState<Dated | null>(null); // the expense being saved
-  const saving = savingOn !== null;
   const [landed, setLanded] = useState<(Dated & { id: string }) | null>(null);
   const arrived = !!landed && items.some((e) => e.id === landed.id);
   const waitingOn = savingOn ?? (landed && !arrived ? landed : null);
@@ -121,7 +145,11 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday }:
   const openTray = (t: TrayState) => {
     if (!saving) setTray(t);
   };
-  const startSaving = (expense: Dated) => {
+  const openExpense = (e: Row) => {
+    if (!offline || isQueued(e)) return openTray({ mode: "edit", id: e.id });
+    setToast({ text: "Connect to the internet to edit this", tone: "negative" });
+  };
+  const startSaving = (expense: Dated & { id: string }) => {
     setTab("expenses");
     setSavingOn(expense);
   };
@@ -133,12 +161,22 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday }:
   const saved = ({ isNew, ...expense }: Dated & { id: string; isNew: boolean }) => {
     setTray(null);
     setSavingOn(null);
+    if (!isNew) void updateCopy();
     const elsewhere = !fits(expense);
     if (isNew && !elsewhere) setLanded(expense);
-    setToast({ text: elsewhere && !tag ? `Saved to ${monthLabel(monthOf(expense.occurredOn))}` : isNew ? "Expense added" : "Changes saved", tone: "neutral" });
+    const unsent = readOverlay().some((e) => e.id === expense.id && isQueued(e));
+    const text = unsent
+      ? "Saved on this phone"
+      : elsewhere && !tag
+        ? `Saved to ${monthLabel(monthOf(expense.occurredOn))}`
+        : isNew
+          ? "Expense added"
+          : "Changes saved";
+    setToast({ text, tone: "neutral" });
   };
   const deleted = () => {
     setTray(null);
+    void updateCopy();
     setToast({ text: "Expense deleted", tone: "neutral" });
   };
 
@@ -161,6 +199,8 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday }:
       </header>
 
       <PullToRefresh onRefresh={pullRefresh} />
+
+      <OfflineNote offline={offline} waiting={saving ? 0 : waiting} />
 
       <HomeReminder />
 
@@ -221,7 +261,7 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday }:
             <ListSkeleton />
           </RefreshSkeleton>
         ) : tab === "tags" ? (
-          <TagList tags={tags} onOpen={openTag} />
+          <TagList tags={allTags} onOpen={openTag} />
         ) : entries.length === 0 ? (
           <div className="empty">
             <p className="empty__title">Nothing {tag ? "with this tag" : shown === thisMonth ? "logged this month" : `logged in ${monthLabel(shown)}`}</p>
@@ -230,7 +270,7 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday }:
         ) : tab === "expenses" ? (
           <section aria-label="Expenses">
             {groupByDay(entries).map(({ day, items: rows }) => {
-              const real = rows.filter((r): r is ExpenseItem => !("placeholder" in r));
+              const real = rows.filter((r): r is Row => !("placeholder" in r));
               return (
                 <div key={day} className="month">
                   <h3 className="month__label day-label">
@@ -243,7 +283,7 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday }:
                         <NewItemPlaceholder key="new" />
                       ) : (
                         <li key={item.id} id={`item-${item.id}`} className={arrived && item.id === landed?.id ? "is-new" : undefined}>
-                          <ExpenseRow item={item} showTag={!tag} onClick={() => openTray({ mode: "edit", id: item.id })} />
+                          <ExpenseRow item={item} showTag={!tag} onClick={() => openExpense(item)} />
                         </li>
                       ),
                     )}
@@ -285,8 +325,8 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday }:
       </button>
 
       <Tray open={!!tray && !missing && !saving} keepContent={saving} onClose={() => setTray(null)} title={tray?.mode === "edit" ? "Edit expense" : "Add expense"}>
-        {tray?.mode === "add" && <ExpenseSheet key="add" tags={tagNames} initialTag={tag ?? undefined} onSaved={saved} onDeleted={deleted} onSaving={startSaving} onFailed={failed} />}
-        {openItem && <ExpenseSheet key={openItem.id} expense={openItem} tags={tagNames} onSaved={saved} onDeleted={deleted} />}
+        {tray?.mode === "add" && <ExpenseSheet key="add" tags={tagNames} initialTag={tag ?? undefined} onQueued={sendQueued} onSaved={saved} onDeleted={deleted} onSaving={startSaving} onFailed={failed} />}
+        {openItem && <ExpenseSheet key={openItem.id} expense={openItem} tags={tagNames} onQueued={sendQueued} onSaved={saved} onDeleted={deleted} />}
       </Tray>
 
       <Toast msg={toast} onDone={clearToast} />
@@ -297,7 +337,7 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday }:
 const countText = (n: number) => `${n} ${n === 1 ? "expense" : "expenses"}`;
 
 /** "5 expenses · Dec 20 – Dec 24, 2026" (newest first). */
-const tagLine = (items: ExpenseItem[]) =>
+const tagLine = (items: Row[]) =>
   items.length ? `${countText(items.length)} · ${rangeText(items.at(-1)!.occurredOn, items[0].occurredOn)}` : countText(0);
 
 function TagList({ tags, onOpen }: { tags: TagTotal[]; onOpen: (tag: string) => void }) {
@@ -333,7 +373,7 @@ function TagList({ tags, onOpen }: { tags: TagTotal[]; onOpen: (tag: string) => 
   );
 }
 
-function ExpenseRow({ item, showTag, onClick }: { item: ExpenseItem; showTag: boolean; onClick: () => void }) {
+function ExpenseRow({ item, showTag, onClick }: { item: Row; showTag: boolean; onClick: () => void }) {
   const label = CATEGORY_LABELS[item.category];
   const meta = [item.note && label, showTag && item.tag].filter(Boolean).join(" · ");
   return (
@@ -346,6 +386,9 @@ function ExpenseRow({ item, showTag, onClick }: { item: ExpenseItem; showTag: bo
           <span className="row__text">{item.note || label}</span>
         </span>
         {meta && <span className="row__meta">{meta}</span>}
+        {isQueued(item) && (
+          <span className={`row__meta row__sync${item.error ? " row__sync--error" : ""}`}>{item.error ? `Not synced: ${item.error}` : "Not synced yet"}</span>
+        )}
       </span>
       <span className="row__amount">{money(item.amountCents)}</span>
     </button>

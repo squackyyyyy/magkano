@@ -1,10 +1,12 @@
 import { signIn } from "@/auth";
+import { ForgetExpenses } from "@/components/ForgetExpenses";
 import { GoogleIcon } from "@/components/Icons";
 import { PendingButton } from "@/components/PendingButton";
 
 export default function SignInPage() {
   return (
     <main className="center-screen">
+      <ForgetExpenses />
       <div className="center-screen__inner">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/icons/icon-192.png" alt="" className="app-mark" />
