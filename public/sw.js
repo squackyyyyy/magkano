@@ -1,6 +1,6 @@
 // Magkano service worker: offline fallback + cache for hashed static assets.
 // Never caches auth, server actions (POST) or page HTML, so totals are always fresh.
-const CACHE = "magkano-v2";
+const CACHE = "magkano-v3";
 const OFFLINE = "/offline.html";
 const PRECACHE = [OFFLINE, "/icons/icon-192.png"];
 
