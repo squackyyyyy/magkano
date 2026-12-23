@@ -95,6 +95,7 @@ const freePort = () =>
       await p.getByText("Saved on this phone").waitFor();
       await p.getByText("1 expense will sync").waitFor();
       await p.getByText("Not synced yet").waitFor();
+      await p.locator(".topbar .avatar--icon").waitFor();
       assert.match(await total(), /₱235\.00/);
       await p.waitForTimeout(3500);
       await shot("offline-open");
@@ -111,6 +112,7 @@ const freePort = () =>
       await p.goto(base, { waitUntil: "domcontentloaded" });
       await p.getByText("Tricycle").waitFor();
       await p.getByText("Lunch").waitFor();
+      await p.locator(".topbar .avatar--icon").waitFor();
       assert.match(await total(), /₱235\.00/);
       await add("1,000", "Fun", "Surf lesson", "Siargao trip");
       assert.match(await total(), /₱1,235\.00/);
