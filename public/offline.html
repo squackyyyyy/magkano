@@ -12,6 +12,7 @@
   h1 { font-size: 28px; font-weight: 800; margin: 16px 0 8px; color: #131313; }
   p { margin: 0 0 24px; font-size: 17px; opacity: .75; }
   img { width: 72px; height: 72px; border-radius: 20px; }
+  a { color: inherit; font-weight: 600; } button + p { margin: 20px 0 0; }
   button { min-height: 48px; padding: 0 24px; border: 0; border-radius: 999px; background: #3b63fb; color: #fff; font: 700 17px/1 inherit; }
 </style>
 </head>
@@ -19,8 +20,9 @@
   <main>
     <img src="/icons/icon-192.png" alt="" />
     <h1>You’re offline</h1>
-    <p>Connect to the internet to log and see your expenses.</p>
+    <p>This page needs the internet.</p>
     <button onclick="location.reload()">Try again</button>
+    <p><a href="/">Back to your expenses</a></p>
   </main>
 </body>
 </html>

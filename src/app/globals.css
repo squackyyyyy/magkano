@@ -1011,6 +1011,32 @@ a.row {
   width: 44px;
 }
 
+/* ───────── Offline ───────── */
+.offline-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-100);
+  margin-top: var(--space-200);
+  padding: var(--space-200) var(--space-300);
+  border-radius: var(--radius-l);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  font-size: var(--text-75);
+  font-weight: 600;
+}
+.offline-note svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.row__sync {
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.row__sync--error {
+  color: var(--negative);
+}
+
 /* ───────── Tag chips ───────── */
 .chips {
   display: flex;

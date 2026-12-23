@@ -48,6 +48,18 @@ Import this repository in Vercel, add these environment variables and deploy. Th
 - An expense has at most one tag. Case and extra spaces don't matter: a tag keeps the spelling already in use.
 - "Today" and "this month" follow the device's time zone. Future dates are refused.
 
+- Works offline once you've opened it with internet and signed in: you see everything as of the last sync, and new
+  expenses wait on the phone until the app is open with internet again. Changing an expense that's already synced
+  needs internet. Unsent expenses exist only on that phone, so don't delete the app or its data before they've synced.
+
+## How offline works
+
+- Every new expense goes through a queue in `localStorage` (`src/lib/offline.ts`), online too, and is sent to
+  `/api/offline` (`src/lib/sync.ts`). The phone picks its id, so sending it again after a lost answer never adds it twice.
+- When `/` can't load, the service worker shows `/offline`: the same screen, fed from a copy of the expenses that is
+  updated on every sync. Reaching the sign-in page clears that copy but keeps unsent expenses.
+- `public/sw.js` keeps the `/offline` page up to date by itself. Bump its `CACHE` name when an icon or `offline.html` changes.
+
 ## Updating
 
 When an update adds a file to `drizzle/`, apply it to Neon **before** deploying, the same way as in step 1.
@@ -71,5 +83,6 @@ npx tsc --noEmit         # types
 npm run lint
 DATABASE_URL=pglite:memory npm run build
 NODE_PATH=$(npm root -g) node scripts/e2e/expenses.cjs   # browser flow (needs Playwright installed globally)
+NODE_PATH=$(npm root -g) node scripts/e2e/offline.cjs    # same, for logging offline and syncing
 npm run check:pwa        # PWA check against a running production server (BASE_URL, default http://localhost:3000)
 ```
