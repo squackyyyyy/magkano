@@ -99,3 +99,15 @@ export async function pull(): Promise<{ status: SyncStatus; done: Promise<void> 
   };
   return { status: "online", done: store().catch(() => {}) };
 }
+
+/** Every expense on the server right now, for an export. */
+export async function fetchAll(): Promise<{ status: "online"; expenses: ExpenseItem[] } | { status: "offline" | "signedOut" }> {
+  const res = await request(URL);
+  if (res.status !== "online") return res;
+  try {
+    const { expenses } = (await res.body) as { expenses: ExpenseItem[] };
+    return { status: "online", expenses };
+  } catch {
+    return { status: "offline" };
+  }
+}
