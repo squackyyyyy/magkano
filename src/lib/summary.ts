@@ -33,6 +33,17 @@ export function groupByDay<T extends { occurredOn: string }>(items: T[]): { day:
   return days;
 }
 
+const dateText = (day: string, year: boolean) => {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(LOCALE, { month: "short", day: "numeric", ...(year && { year: "numeric" }) });
+};
+
+/** "Dec 20 – Dec 24, 2026"; the first year too when it differs; one date when both are the same day. */
+export function rangeText(first: string, last: string): string {
+  if (first === last) return dateText(last, true);
+  return `${dateText(first, first.slice(0, 4) !== last.slice(0, 4))} – ${dateText(last, true)}`;
+}
+
 export function dayLabel(day: string, today: string): string {
   const [y, m, d] = day.split("-").map(Number);
   if (day === today) return "Today";

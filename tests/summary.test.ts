@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isMonth, monthLabel, monthWindow, shiftMonth } from "@/lib/month";
-import { byCategory, dayLabel, groupByDay, shareText, sumCents } from "@/lib/summary";
+import { byCategory, dayLabel, groupByDay, rangeText, shareText, sumCents } from "@/lib/summary";
 
 const e = (category: "food" | "bills", amountCents: number, occurredOn = "2026-12-14") => ({ category, amountCents, occurredOn });
 
@@ -44,6 +44,11 @@ describe("summaries", () => {
       { day: "2026-12-14", items: [a, b] },
       { day: "2026-12-13", items: [c] },
     ]);
+  });
+  it("writes date ranges", () => {
+    expect(rangeText("2026-12-20", "2026-12-24")).toBe("Dec 20 – Dec 24, 2026");
+    expect(rangeText("2026-12-28", "2027-01-03")).toBe("Dec 28, 2026 – Jan 3, 2027");
+    expect(rangeText("2026-12-20", "2026-12-20")).toBe("Dec 20, 2026");
   });
   it("names days, across a year's edge too", () => {
     expect(dayLabel("2027-01-01", "2027-01-01")).toBe("Today");

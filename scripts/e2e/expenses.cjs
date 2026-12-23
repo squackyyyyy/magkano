@@ -1,4 +1,4 @@
-// Browser flow (add, edit, months, categories, delete) against a throwaway in-memory dev server.
+// Browser flow (add, edit, months, categories, tags, delete) against a throwaway in-memory dev server.
 //
 //   NODE_PATH=$(npm root -g) node scripts/e2e/expenses.cjs [screenshot-dir]
 const { spawn } = require("node:child_process");
@@ -115,6 +115,62 @@ const freePort = () =>
       await p.waitForTimeout(700);
       await shot("categories");
       await p.getByRole("radio", { name: "Expenses" }).check();
+    });
+    await step("tags add up across months", async () => {
+      const save = async (name) => {
+        await p.locator(".tray").getByRole("button", { name }).click();
+        await p.locator(".tray").waitFor({ state: "hidden" });
+      };
+      await p.getByRole("radio", { name: "Tags" }).check();
+      await p.getByText("No tags yet").waitFor();
+      await p.getByRole("radio", { name: "Expenses" }).check();
+      // Tag an expense from this month and one from last month.
+      await p.getByText("Weekly groceries").click();
+      await p.getByLabel("Tag (optional)").fill("Siargao trip");
+      await save("Save changes");
+      await p.getByText("Groceries · Siargao trip").waitFor();
+      await p.getByRole("button", { name: "Previous month" }).click();
+      await p.getByText("Electricity").click();
+      await p.getByRole("button", { name: "Siargao trip", exact: true }).click();
+      assert.equal(await p.getByLabel("Tag (optional)").inputValue(), "Siargao trip");
+      await p.getByLabel("Tag (optional)").scrollIntoViewIfNeeded();
+      await p.waitForTimeout(400);
+      await shot("tag-field");
+      await save("Save changes");
+      await p.getByText("Bills · Siargao trip").waitFor();
+      await p.getByRole("radio", { name: "Tags" }).check();
+      await p.getByRole("button", { name: /Siargao trip.*₱3,550\.50/ }).waitFor();
+      await p.waitForTimeout(3500);
+      await shot("tags");
+      await p.getByRole("button", { name: /Siargao trip/ }).click();
+      await p.getByText("Weekly groceries").waitFor();
+      await p.getByText("Electricity").waitFor();
+      assert.match(await total.innerText(), /₱3,550\.50/);
+    });
+    await step("adding from a tag keeps the tag", async () => {
+      await add("950", "Transport", "Van to General Luna");
+      await p.getByText("Van to General Luna").waitFor();
+      assert.match(await total.innerText(), /₱4,500\.50/);
+      await p.waitForTimeout(3500);
+      await shot("tag");
+      await p.reload({ waitUntil: "networkidle" });
+      await p.getByText("Van to General Luna").click();
+      await p.getByLabel("Tag (optional)").fill("");
+      await p.locator(".tray").getByRole("button", { name: "Save changes" }).click();
+      await p.getByText("Changes saved").waitFor();
+      await p.getByText("Van to General Luna").waitFor({ state: "detached" });
+      assert.match(await total.innerText(), /₱3,550\.50/);
+    });
+    await step("back from a tag returns to the month it was opened from", async () => {
+      await p.getByRole("button", { name: "Back to the month" }).click();
+      await p.getByRole("button", { name: "Previous month" }).waitFor();
+      assert.match(await total.innerText(), /₱2,300\.00/);
+      await p.getByRole("button", { name: "Next month" }).click();
+      await p.getByRole("radio", { name: "Expenses" }).check();
+      await p.getByText("Van to General Luna").click();
+      await p.getByRole("button", { name: "Delete expense" }).click();
+      await p.getByRole("button", { name: "Delete", exact: true }).click();
+      await p.getByText("₱1,514.50 today").waitFor();
     });
     await step("delete", async () => {
       await p.getByText("Lunch").click();

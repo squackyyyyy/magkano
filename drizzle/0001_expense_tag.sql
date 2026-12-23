@@ -1,0 +1,1 @@
+ALTER TABLE "expenses" ADD COLUMN "tag" text DEFAULT '' NOT NULL;

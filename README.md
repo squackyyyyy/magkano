@@ -2,6 +2,7 @@
 
 A private, mobile-first PWA for logging what you spend. Tap +, type an amount, pick a category, done.
 It shows each month's total, today's spending, a day-by-day list and where the money went by category.
+Tag expenses (a trip, an event) to see everything that tag cost, across months.
 
 One person, one Google account. Same stack and design as the debt ledger: Next.js (App Router), Auth.js,
 Drizzle ORM and Neon Postgres, a Spectrum 2-style UI in Source Sans 3, light/dark/system themes,
@@ -12,7 +13,7 @@ installable; deploys to Vercel. Not indexed by search engines.
 ### 1. Database (Neon)
 
 Create a **new** Neon database or project. Don't reuse the debt ledger's: both apps have `users` and `expenses` tables.
-Then run the migration (or paste `drizzle/0000_init.sql` into the Neon SQL Editor):
+Then run the migrations (or paste each `drizzle/*.sql`, in order, into the Neon SQL Editor):
 
 ```bash
 npm install
@@ -44,7 +45,12 @@ Import this repository in Vercel, add these environment variables and deploy. Th
 
 - Amounts are whole cents in one currency, set in `src/lib/currency.ts` (PHP).
 - Categories live in `src/lib/categories.ts`, their icons in `src/components/CategoryIcon.tsx`. Adding one needs no migration.
+- An expense has at most one tag. Case and extra spaces don't matter: a tag keeps the spelling already in use.
 - "Today" and "this month" follow the device's time zone. Future dates are refused.
+
+## Updating
+
+When an update adds a file to `drizzle/`, apply it to Neon **before** deploying, the same way as in step 1.
 
 ## Local development
 

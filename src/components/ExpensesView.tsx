@@ -8,12 +8,13 @@ import { CURRENCY } from "@/lib/currency";
 import { formatMoney } from "@/lib/money";
 import { monthLabel, monthOf, shiftMonth } from "@/lib/month";
 import { todayLocal, withPlaceholder } from "@/lib/present";
-import { byCategory, dayLabel, groupByDay, shareText, sumCents } from "@/lib/summary";
-import type { ExpenseItem } from "@/server/queries";
+import { byCategory, dayLabel, groupByDay, rangeText, shareText, sumCents } from "@/lib/summary";
+import { sameTag } from "@/lib/tags";
+import type { ExpenseItem, TagTotal } from "@/server/queries";
 import { CategoryIcon } from "./CategoryIcon";
 import { ExpenseSheet } from "./ExpenseSheet";
 import { HomeReminder } from "./HomeReminder";
-import { AddIcon, BackIcon, ChevronIcon, RefreshIcon, SettingsIcon } from "./Icons";
+import { AddIcon, BackIcon, ChevronIcon, RefreshIcon, SettingsIcon, TagIcon } from "./Icons";
 import { PullToRefresh } from "./PullToRefresh";
 import { SegmentedControl } from "./SegmentedControl";
 import { Bone, ListSkeleton, RefreshSkeleton, SkeletonRow } from "./Skeleton";
@@ -22,15 +23,20 @@ import { Tray } from "./Tray";
 import { useLiveData } from "./useLiveData";
 
 type Props = {
-  /** The shown month's expenses; near a month's edge possibly the neighbouring month's too. */
+  /** The shown tag's expenses, or the shown month's; near a month's edge possibly the neighbouring month's too. */
   expenses: ExpenseItem[];
+  /** Every tag in use, with all-time totals. */
+  tags: TagTotal[];
   /** The month asked for in the address, or null for the current one. */
   month: string | null;
+  /** Show this tag's expenses across all months instead of one month. */
+  tag: string | null;
   image: string | null;
   serverToday: string;
 };
 
-type Tab = "expenses" | "categories";
+type Tab = "expenses" | "categories" | "tags";
+type Dated = { occurredOn: string; tag: string };
 type TrayState = { mode: "add" } | { mode: "edit"; id: string } | null;
 
 const money = (cents: number) => formatMoney(cents, CURRENCY);
@@ -39,15 +45,21 @@ const money = (cents: number) => formatMoney(cents, CURRENCY);
 const noSubscription = () => () => {};
 const readToday = () => todayLocal();
 
-export function ExpensesView({ expenses, month, image, serverToday }: Props) {
+export function ExpensesView({ expenses, tags, month, tag, image, serverToday }: Props) {
   const router = useRouter();
   const today = useSyncExternalStore(noSubscription, readToday, () => serverToday);
   const thisMonth = monthOf(today);
   const shown = month ?? thisMonth;
-  const items = expenses.filter((e) => monthOf(e.occurredOn) === shown);
+  /** Does an expense belong on this screen? */
+  const fits = (e: Dated) => (tag ? sameTag(e.tag, tag) : monthOf(e.occurredOn) === shown);
+  const items = expenses.filter(fits);
   const total = sumCents(items);
 
-  const [tab, setTab] = useState<Tab>("expenses");
+  // The month's tab is kept while a tag is open, so going back returns to the list of tags.
+  const [monthTab, setMonthTab] = useState<Tab>("expenses");
+  const [tagTab, setTagTab] = useState<Tab>("expenses");
+  const tab = tag ? tagTab : monthTab;
+  const setTab = tag ? setTagTab : setMonthTab;
   const [tray, setTray] = useState<TrayState>(null);
   const trayOpen = useRef(false);
   trayOpen.current = !!tray;
@@ -56,16 +68,25 @@ export function ExpensesView({ expenses, month, image, serverToday }: Props) {
   const [toast, setToast] = useState<ToastMsg>(null);
   const clearToast = useCallback(() => setToast(null), []);
 
-  // Changing month: the heading changes at once, the rest is a skeleton until the data lands.
-  const [heading, setHeading] = useOptimistic(shown);
+  // Changing month or tag: the heading changes at once, the rest is a skeleton until the data lands.
+  const [heading, setHeading] = useOptimistic({ month: shown, tag });
   const [turning, turn] = useTransition();
   const goTo = (m: string) =>
     turn(() => {
-      setHeading(m);
+      setHeading({ month: m, tag: null });
       router.replace(m === thisMonth ? "/" : `/?month=${m}`, { scroll: false });
     });
+  const openTag = (t: string) => {
+    setTagTab("expenses");
+    turn(() => {
+      setHeading({ month: shown, tag: t });
+      // The month stays in the address, for the way back. Pushed, so the phone's own back works too.
+      router.push(`/?${new URLSearchParams({ ...(month && { month }), tag: t })}`);
+    });
+  };
   const loading = turning || pulledRefreshing;
 
+  const tagNames = tags.map((t) => t.tag);
   const openItem = tray?.mode === "edit" ? items.find((e) => e.id === tray.id) : undefined;
   // The expense that's open here was deleted on another device: close it and say why.
   const missing = tray?.mode === "edit" && !openItem;
@@ -78,12 +99,12 @@ export function ExpensesView({ expenses, month, image, serverToday }: Props) {
   // A new expense: the sheet hides as soon as it's sent and a placeholder row stands in where it
   // will land, until it's in the list; then that row is tinted for a moment. A failed save shows
   // the sheet again (still mounted, so nothing typed is lost) with the error.
-  const [savingOn, setSavingOn] = useState<string | null>(null); // date of the expense being saved
+  const [savingOn, setSavingOn] = useState<Dated | null>(null); // the expense being saved
   const saving = savingOn !== null;
-  const [landed, setLanded] = useState<{ id: string; occurredOn: string } | null>(null);
+  const [landed, setLanded] = useState<(Dated & { id: string }) | null>(null);
   const arrived = !!landed && items.some((e) => e.id === landed.id);
-  const waitingOn = savingOn ?? (landed && !arrived ? landed.occurredOn : null);
-  const placeholderOn = waitingOn && monthOf(waitingOn) === shown ? waitingOn : null;
+  const waitingOn = savingOn ?? (landed && !arrived ? landed : null);
+  const placeholderOn = waitingOn && fits(waitingOn) ? waitingOn.occurredOn : null;
   const entries = withPlaceholder(items, placeholderOn);
   useEffect(() => {
     if (placeholderOn) scrollToView(document.querySelector(".new-item"));
@@ -100,21 +121,21 @@ export function ExpensesView({ expenses, month, image, serverToday }: Props) {
   const openTray = (t: TrayState) => {
     if (!saving) setTray(t);
   };
-  const startSaving = (occurredOn: string) => {
+  const startSaving = (expense: Dated) => {
     setTab("expenses");
-    setSavingOn(occurredOn);
+    setSavingOn(expense);
   };
   const failed = () => {
     setSavingOn(null);
     // Once the sheet is back, bring its error into view.
     setTimeout(() => document.querySelector(".tray .help--error")?.scrollIntoView({ block: "nearest" }), 50);
   };
-  const saved = ({ id, occurredOn, isNew }: { id: string; occurredOn: string; isNew: boolean }) => {
+  const saved = ({ isNew, ...expense }: Dated & { id: string; isNew: boolean }) => {
     setTray(null);
     setSavingOn(null);
-    const elsewhere = monthOf(occurredOn) !== shown;
-    if (isNew && !elsewhere) setLanded({ id, occurredOn });
-    setToast({ text: elsewhere ? `Saved to ${monthLabel(monthOf(occurredOn))}` : isNew ? "Expense added" : "Changes saved", tone: "neutral" });
+    const elsewhere = !fits(expense);
+    if (isNew && !elsewhere) setLanded(expense);
+    setToast({ text: elsewhere && !tag ? `Saved to ${monthLabel(monthOf(expense.occurredOn))}` : isNew ? "Expense added" : "Changes saved", tone: "neutral" });
   };
   const deleted = () => {
     setTray(null);
@@ -143,18 +164,28 @@ export function ExpensesView({ expenses, month, image, serverToday }: Props) {
 
       <HomeReminder />
 
-      <section className="card balance" aria-label="Month total">
-        <div className="month-nav">
-          <button type="button" className="action-btn" aria-label="Previous month" onClick={() => goTo(shiftMonth(heading, -1))}>
-            <BackIcon />
-          </button>
-          <h2 className="month-nav__label" aria-live="polite">
-            {monthLabel(heading)}
-          </h2>
-          <button type="button" className="action-btn" aria-label="Next month" onClick={() => goTo(shiftMonth(heading, 1))} disabled={heading >= thisMonth}>
-            <ChevronIcon />
-          </button>
-        </div>
+      <section className="card balance" aria-label={heading.tag ? "Tag total" : "Month total"}>
+        {heading.tag ? (
+          <div className="month-nav">
+            <button type="button" className="action-btn" aria-label="Back to the month" onClick={() => goTo(shown)}>
+              <BackIcon />
+            </button>
+            <h2 className="month-nav__label">{heading.tag}</h2>
+            <span className="month-nav__spacer" />
+          </div>
+        ) : (
+          <div className="month-nav">
+            <button type="button" className="action-btn" aria-label="Previous month" onClick={() => goTo(shiftMonth(heading.month, -1))}>
+              <BackIcon />
+            </button>
+            <h2 className="month-nav__label" aria-live="polite">
+              {monthLabel(heading.month)}
+            </h2>
+            <button type="button" className="action-btn" aria-label="Next month" onClick={() => goTo(shiftMonth(heading.month, 1))} disabled={heading.month >= thisMonth}>
+              <ChevronIcon />
+            </button>
+          </div>
+        )}
         {loading ? (
           <TotalSkeleton />
         ) : (
@@ -164,7 +195,7 @@ export function ExpensesView({ expenses, month, image, serverToday }: Props) {
               {money(total)}
             </p>
             <p className="balance__label">
-              {shown === thisMonth ? `${money(sumCents(items.filter((e) => e.occurredOn === today)))} today` : countText(items.length)}
+              {tag ? tagLine(items) : shown === thisMonth ? `${money(sumCents(items.filter((e) => e.occurredOn === today)))} today` : countText(items.length)}
             </p>
           </div>
         )}
@@ -179,6 +210,7 @@ export function ExpensesView({ expenses, month, image, serverToday }: Props) {
           options={[
             { value: "expenses", label: "Expenses" },
             { value: "categories", label: "Categories" },
+            ...(heading.tag ? [] : [{ value: "tags" as const, label: "Tags" }]),
           ]}
         />
       </div>
@@ -188,9 +220,11 @@ export function ExpensesView({ expenses, month, image, serverToday }: Props) {
           <RefreshSkeleton>
             <ListSkeleton />
           </RefreshSkeleton>
+        ) : tab === "tags" ? (
+          <TagList tags={tags} onOpen={openTag} />
         ) : entries.length === 0 ? (
           <div className="empty">
-            <p className="empty__title">Nothing logged {shown === thisMonth ? "this month" : `in ${monthLabel(shown)}`}</p>
+            <p className="empty__title">Nothing {tag ? "with this tag" : shown === thisMonth ? "logged this month" : `logged in ${monthLabel(shown)}`}</p>
             <p className="help">Tap the + button to add an expense.</p>
           </div>
         ) : tab === "expenses" ? (
@@ -209,7 +243,7 @@ export function ExpensesView({ expenses, month, image, serverToday }: Props) {
                         <NewItemPlaceholder key="new" />
                       ) : (
                         <li key={item.id} id={`item-${item.id}`} className={arrived && item.id === landed?.id ? "is-new" : undefined}>
-                          <ExpenseRow item={item} onClick={() => openTray({ mode: "edit", id: item.id })} />
+                          <ExpenseRow item={item} showTag={!tag} onClick={() => openTray({ mode: "edit", id: item.id })} />
                         </li>
                       ),
                     )}
@@ -251,8 +285,8 @@ export function ExpensesView({ expenses, month, image, serverToday }: Props) {
       </button>
 
       <Tray open={!!tray && !missing && !saving} keepContent={saving} onClose={() => setTray(null)} title={tray?.mode === "edit" ? "Edit expense" : "Add expense"}>
-        {tray?.mode === "add" && <ExpenseSheet key="add" onSaved={saved} onDeleted={deleted} onSaving={startSaving} onFailed={failed} />}
-        {openItem && <ExpenseSheet key={openItem.id} expense={openItem} onSaved={saved} onDeleted={deleted} />}
+        {tray?.mode === "add" && <ExpenseSheet key="add" tags={tagNames} initialTag={tag ?? undefined} onSaved={saved} onDeleted={deleted} onSaving={startSaving} onFailed={failed} />}
+        {openItem && <ExpenseSheet key={openItem.id} expense={openItem} tags={tagNames} onSaved={saved} onDeleted={deleted} />}
       </Tray>
 
       <Toast msg={toast} onDone={clearToast} />
@@ -262,8 +296,46 @@ export function ExpensesView({ expenses, month, image, serverToday }: Props) {
 
 const countText = (n: number) => `${n} ${n === 1 ? "expense" : "expenses"}`;
 
-function ExpenseRow({ item, onClick }: { item: ExpenseItem; onClick: () => void }) {
+/** "5 expenses · Dec 20 – Dec 24, 2026" (newest first). */
+const tagLine = (items: ExpenseItem[]) =>
+  items.length ? `${countText(items.length)} · ${rangeText(items.at(-1)!.occurredOn, items[0].occurredOn)}` : countText(0);
+
+function TagList({ tags, onOpen }: { tags: TagTotal[]; onOpen: (tag: string) => void }) {
+  if (tags.length === 0)
+    return (
+      <div className="empty">
+        <p className="empty__title">No tags yet</p>
+        <p className="help">Tag an expense, like “Siargao trip”, to see everything it cost here.</p>
+      </div>
+    );
+  return (
+    <section aria-label="Tags">
+      <h3 className="month__label">All time</h3>
+      <ul className="card list">
+        {tags.map((t) => (
+          <li key={t.tag}>
+            <button type="button" className="row" onClick={() => onOpen(t.tag)}>
+              <span className="row__icon" aria-hidden>
+                <TagIcon />
+              </span>
+              <span className="row__main">
+                <span className="row__title">
+                  <span className="row__text">{t.tag}</span>
+                </span>
+                <span className="row__meta">{rangeText(t.first, t.last)}</span>
+              </span>
+              <span className="row__amount">{money(t.cents)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ExpenseRow({ item, showTag, onClick }: { item: ExpenseItem; showTag: boolean; onClick: () => void }) {
   const label = CATEGORY_LABELS[item.category];
+  const meta = [item.note && label, showTag && item.tag].filter(Boolean).join(" · ");
   return (
     <button type="button" className="row" onClick={onClick}>
       <span className="row__icon" aria-hidden>
@@ -273,7 +345,7 @@ function ExpenseRow({ item, onClick }: { item: ExpenseItem; onClick: () => void 
         <span className="row__title">
           <span className="row__text">{item.note || label}</span>
         </span>
-        {item.note && <span className="row__meta">{label}</span>}
+        {meta && <span className="row__meta">{meta}</span>}
       </span>
       <span className="row__amount">{money(item.amountCents)}</span>
     </button>

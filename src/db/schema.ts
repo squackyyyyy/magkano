@@ -18,6 +18,8 @@ export const expenses = pgTable(
     amountCents: integer("amount_cents").notNull(),
     category: text("category", { enum: CATEGORY_IDS }).notNull(),
     note: text("note").notNull().default(""),
+    /** One optional label, such as a trip. "" means none. */
+    tag: text("tag").notNull().default(""),
     occurredOn: date("occurred_on", { mode: "string" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

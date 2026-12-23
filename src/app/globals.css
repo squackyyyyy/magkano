@@ -1001,3 +1001,41 @@ a.row {
   border-radius: inherit;
   background: var(--accent);
 }
+.month-nav__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* As wide as the back button, so a tag's name stays centered. */
+.month-nav__spacer {
+  flex: none;
+  width: 44px;
+}
+
+/* ───────── Tag chips ───────── */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-100);
+  margin-top: var(--space-50);
+}
+.chip {
+  max-width: 100%;
+  min-height: var(--control-h-s);
+  padding: 0 var(--space-300);
+  border: 2px solid var(--field-border);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-75);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.chip[aria-pressed="true"] {
+  background: var(--accent-subtle);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}

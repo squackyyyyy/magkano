@@ -7,6 +7,7 @@ import { db } from "@/db/client";
 import { expenses } from "@/db/schema";
 import { expenseSchema, type ExpenseInput } from "@/lib/validation";
 import { requireUser } from "@/server/access";
+import { usedSpelling } from "@/server/queries";
 
 export type SaveResult = { ok: true; id: string } | { ok: false; error: string };
 export type Result = { ok: true } | { ok: false; error: string };
@@ -20,8 +21,9 @@ export async function saveExpense(input: ExpenseInput): Promise<SaveResult> {
   const parsed = expenseSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
   const { id, amount, ...rest } = parsed.data;
-  const fields = { ...rest, amountCents: amount };
   try {
+    const tag = rest.tag && ((await usedSpelling(user.id, rest.tag, id)) ?? rest.tag);
+    const fields = { ...rest, tag, amountCents: amount };
     const [row] = id
       ? await db
           .update(expenses)

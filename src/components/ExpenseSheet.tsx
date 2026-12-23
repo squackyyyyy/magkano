@@ -6,7 +6,8 @@ import { CATEGORY_IDS, CATEGORY_LABELS, type CategoryId } from "@/lib/categories
 import { CURRENCY } from "@/lib/currency";
 import { currencySymbol, parseAmount } from "@/lib/money";
 import { centsToInput, todayLocal } from "@/lib/present";
-import { dateSchema, NOTE_MAX } from "@/lib/validation";
+import { sameTag, suggestTags } from "@/lib/tags";
+import { dateSchema, NOTE_MAX, TAG_MAX } from "@/lib/validation";
 import type { ExpenseItem } from "@/server/queries";
 import { CategoryIcon } from "./CategoryIcon";
 import { DeleteConfirm, FieldError } from "./SheetParts";
@@ -14,10 +15,14 @@ import { Spinner } from "./Spinner";
 
 type Props = {
   expense?: ExpenseItem;
-  onSaved: (saved: { id: string; occurredOn: string; isNew: boolean }) => void;
+  /** Tags in use, most recent first. */
+  tags: string[];
+  /** The tag a new expense starts with. */
+  initialTag?: string;
+  onSaved: (saved: { id: string; occurredOn: string; tag: string; isNew: boolean }) => void;
   onDeleted: () => void;
   /** New expenses only: the save started. The page hides the sheet and shows a placeholder row. */
-  onSaving?: (occurredOn: string) => void;
+  onSaving?: (expense: { occurredOn: string; tag: string }) => void;
   /** New expenses only: the save failed. The page shows the sheet again, with the error. */
   onFailed?: () => void;
 };
@@ -26,11 +31,12 @@ type Errors = Partial<Record<"amount" | "category" | "date" | "form", string>>;
 
 const TRY_AGAIN = "Something went wrong. Try again.";
 
-export function ExpenseSheet({ expense, onSaved, onDeleted, onSaving, onFailed }: Props) {
+export function ExpenseSheet({ expense, tags, initialTag = "", onSaved, onDeleted, onSaving, onFailed }: Props) {
   const editing = !!expense;
   const [amount, setAmount] = useState(expense ? centsToInput(expense.amountCents) : "");
   const [category, setCategory] = useState<CategoryId | null>(expense?.category ?? null);
   const [note, setNote] = useState(expense?.note ?? "");
+  const [tag, setTag] = useState(expense?.tag ?? initialTag);
   const [occurredOn, setOccurredOn] = useState(expense?.occurredOn ?? todayLocal());
   const [errors, setErrors] = useState<Errors>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -50,11 +56,11 @@ export function ExpenseSheet({ expense, onSaved, onDeleted, onSaving, onFailed }
     else if (occurredOn > todayLocal()) e.date = "Pick today or an earlier date.";
     setErrors(e);
     if (!category || Object.keys(e).length) return;
-    if (!editing) onSaving?.(occurredOn);
+    if (!editing) onSaving?.({ occurredOn, tag });
     start(async () => {
       try {
-        const r = await saveExpense({ id: expense?.id, amount, category, note, occurredOn });
-        if (r.ok) return onSaved({ id: r.id, occurredOn, isNew: !editing });
+        const r = await saveExpense({ id: expense?.id, amount, category, note, tag, occurredOn });
+        if (r.ok) return onSaved({ id: r.id, occurredOn, tag, isNew: !editing });
         setErrors({ form: r.error });
       } catch {
         setErrors({ form: TRY_AGAIN });
@@ -74,6 +80,8 @@ export function ExpenseSheet({ expense, onSaved, onDeleted, onSaving, onFailed }
       }
     });
   };
+
+  const suggestions = suggestTags(tags, tag);
 
   return (
     <form onSubmit={submit} className="sheet-form" noValidate>
@@ -131,6 +139,33 @@ export function ExpenseSheet({ expense, onSaved, onDeleted, onSaving, onFailed }
           <span className="field__label">Note (optional)</span>
           <input className="field__input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={NOTE_MAX} placeholder="Lunch, Grab, load…" />
         </label>
+
+        <div className="field">
+          <label className="field__label" htmlFor="exp-tag">
+            Tag (optional)
+          </label>
+          <input
+            id="exp-tag"
+            className="field__input"
+            autoComplete="off"
+            value={tag}
+            onChange={(e) => setTag(e.target.value)}
+            maxLength={TAG_MAX}
+            placeholder="Siargao trip, birthday…"
+          />
+          {suggestions.length > 0 && (
+            <div className="chips" role="group" aria-label="Your tags">
+              {suggestions.map((t) => {
+                const picked = sameTag(t, tag);
+                return (
+                  <button key={t} type="button" className="chip" aria-pressed={picked} onClick={() => setTag(picked ? "" : t)}>
+                    {t}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
         <label className="field">
           <span className="field__label">Date</span>
