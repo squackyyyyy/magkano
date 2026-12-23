@@ -2,7 +2,7 @@
 // Never caches auth, the API, server actions or any page with expenses in it, so totals are always
 // fresh. When Home can't load, it shows /offline instead: a page with no data of its own that reads
 // the copy the app keeps on the phone (src/lib/offline.ts). Other pages get offline.html.
-const CACHE = "magkano-v4";
+const CACHE = "magkano-v5";
 // The /offline page with every file it needs, replaced as a whole after a deploy.
 const HOME_CACHE = "magkano-offline-home";
 const HOME = "/offline";
