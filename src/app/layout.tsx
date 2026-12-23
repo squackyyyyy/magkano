@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Source_Sans_3 } from "next/font/google";
 import { INSTALL_BOOTSTRAP } from "@/lib/install-capture";
+import { LIVE_BOOTSTRAP } from "@/lib/opening";
 import { themeBootstrap } from "@/lib/theme";
 import { RegisterSW } from "@/components/RegisterSW";
 import "./globals.css";
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
         <script dangerouslySetInnerHTML={{ __html: INSTALL_BOOTSTRAP }} />
+        <script dangerouslySetInnerHTML={{ __html: LIVE_BOOTSTRAP }} />
       </head>
       <body>
         {children}

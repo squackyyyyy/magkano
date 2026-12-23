@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createLiveRefresher } from "@/lib/live-refresh";
 import { dropSent, readOverlay } from "@/lib/offline";
+import { liveUrl } from "@/lib/opening";
 import { pull, push } from "@/lib/sync";
 
 const POLL_MS = 30_000;
@@ -16,8 +17,7 @@ function loadRealPage(asked: boolean) {
   const last = Number(sessionStorage.getItem(RELOADED) ?? 0);
   if (!asked && Date.now() - last < RELOAD_GAP_MS) return;
   sessionStorage.setItem(RELOADED, String(Date.now()));
-  if (window.location.pathname === "/") window.location.reload();
-  else window.location.replace("/");
+  window.location.replace(liveUrl(window.location.pathname === "/" ? `/${window.location.search}` : "/"));
 }
 
 type Why = "start" | "asked" | "auto";
