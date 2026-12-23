@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 const ALL = { from: "2000-01-01", before: "2100-01-01" };
-const lunch = { amount: "1,250.50", category: "food" as const, note: "  Lunch ", occurredOn: "2026-12-14" };
+const lunch = { amount: "1,250.50", category: "food" as const, note: "  Lunch ", tag: "", occurredOn: "2026-12-14" };
 const digest = (p: Promise<unknown>) => p.then(() => "no throw", (e) => String(e.digest));
 
 describe("expenses", () => {
@@ -51,7 +51,7 @@ describe("expenses", () => {
     const me = await asUser(OWNER);
     const r = await a.saveExpense(lunch);
     if (!r.ok) throw new Error(r.error);
-    expect(await q.listExpenses(me.id, ALL)).toEqual([{ id: r.id, amountCents: 125050, category: "food", note: "Lunch", occurredOn: "2026-12-14" }]);
+    expect(await q.listExpenses(me.id, ALL)).toEqual([{ id: r.id, amountCents: 125050, category: "food", note: "Lunch", tag: "", occurredOn: "2026-12-14" }]);
     expect(await a.saveExpense({ ...lunch, id: r.id, amount: "99", category: "fun", note: "" })).toEqual({ ok: true, id: r.id });
     expect(await q.listExpenses(me.id, ALL)).toMatchObject([{ amountCents: 9900, category: "fun", note: "" }]);
     expect(await a.deleteExpense(r.id)).toEqual({ ok: true });
@@ -61,7 +61,7 @@ describe("expenses", () => {
 
   it("refuses bad input and writes nothing", async () => {
     await asUser(OWNER);
-    for (const bad of [{ amount: "0" }, { amount: "12,50" }, { category: "rent" }, { occurredOn: "2026-02-30" }, { occurredOn: "2999-01-01" }, { note: "x".repeat(201) }, { id: "nope" }])
+    for (const bad of [{ amount: "0" }, { amount: "12,50" }, { category: "rent" }, { occurredOn: "2026-02-30" }, { occurredOn: "2999-01-01" }, { note: "x".repeat(201) }, { tag: "x".repeat(41) }, { tag: undefined }, { id: "nope" }])
       expect(await a.saveExpense({ ...lunch, ...bad } as never)).toMatchObject({ ok: false, error: expect.any(String) });
     expect(await a.deleteExpense("nope")).toMatchObject({ ok: false });
     expect(await db.select().from(s.expenses)).toEqual([]);
@@ -83,6 +83,53 @@ describe("expenses", () => {
     expect(await a.saveExpense({ ...lunch, id: r.id, amount: "1" })).toMatchObject({ ok: false });
     await a.deleteExpense(r.id);
     expect(await q.listExpenses(me.id, ALL)).toMatchObject([{ amountCents: 125050 }]);
+  });
+});
+
+describe("tags", () => {
+  const add = async (over: Partial<typeof lunch>) => {
+    const r = await a.saveExpense({ ...lunch, ...over });
+    if (!r.ok) throw new Error(r.error);
+    return r.id;
+  };
+
+  it("totals a tag across months, most recently used first", async () => {
+    const me = await asUser(OWNER);
+    await add({ amount: "100", tag: "Office", occurredOn: "2026-11-02" });
+    await add({ amount: "5000", tag: "Siargao trip", occurredOn: "2026-11-20" });
+    await add({ amount: "300", tag: "Siargao trip", occurredOn: "2026-12-02" });
+    await add({ amount: "7", tag: "" });
+    expect(await q.listTags(me.id)).toEqual([
+      { tag: "Siargao trip", cents: 530000, first: "2026-11-20", last: "2026-12-02" },
+      { tag: "Office", cents: 10000, first: "2026-11-02", last: "2026-11-02" },
+    ]);
+    expect((await q.listTagExpenses(me.id, "siargao TRIP")).map((e) => e.amountCents)).toEqual([30000, 500000]);
+  });
+
+  it("tidies spaces and reuses the spelling already in use", async () => {
+    const me = await asUser(OWNER);
+    const id = await add({ tag: "  siargao   trip " });
+    expect(await q.listTags(me.id)).toMatchObject([{ tag: "siargao trip" }]);
+    await add({ id, tag: "Siargao trip" } as never); // the only one: its spelling can change
+    await add({ tag: "SIARGAO TRIP" });
+    expect(await q.listTags(me.id)).toMatchObject([{ tag: "Siargao trip", cents: 250100 }]);
+  });
+
+  it("can be changed and removed", async () => {
+    const me = await asUser(OWNER);
+    const id = await add({ tag: "Siargao trip" });
+    await add({ id, tag: "" } as never);
+    expect(await q.listTags(me.id)).toEqual([]);
+  });
+
+  it("stay within one account", async () => {
+    await asUser(OWNER);
+    await add({ tag: "Siargao trip" });
+    const other = await asUser("other@example.com");
+    expect(await q.listTags(other.id)).toEqual([]);
+    expect(await q.listTagExpenses(other.id, "Siargao trip")).toEqual([]);
+    await add({ tag: "SIARGAO trip" });
+    expect(await q.listTags(other.id)).toMatchObject([{ tag: "SIARGAO trip" }]);
   });
 });
 

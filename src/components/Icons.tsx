@@ -35,6 +35,11 @@ export const BackIcon = (p: P) => (
     <path d="M15 18 9 12l6-6" />
   </svg>
 );
+export const TagIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M12.6 3H5a2 2 0 0 0-2 2v7.6a2 2 0 0 0 .6 1.4l6.4 6.4a2 2 0 0 0 2.8 0l7.6-7.6a2 2 0 0 0 0-2.8L14 3.6A2 2 0 0 0 12.6 3ZM7.8 7.8v.01" />
+  </svg>
+);
 export const CheckIcon = (p: P) => (
   <svg {...base} {...p}>
     <path d="M5 12.5 10 17 19 7" />

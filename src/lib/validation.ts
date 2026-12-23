@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CATEGORY_IDS } from "./categories";
 import { parseAmount } from "./money";
+import { cleanTag } from "./tags";
 
 function isRealDate(s: string): boolean {
   const [y, m, d] = s.split("-").map(Number);
@@ -17,6 +18,7 @@ export const dateSchema = z
 const latestToday = () => new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10);
 
 export const NOTE_MAX = 200;
+export const TAG_MAX = 40;
 
 /** A strict positive amount (parseAmount) → cents. */
 const amountSchema = z.string({ error: "Enter an amount." }).transform((s, ctx) => {
@@ -31,6 +33,10 @@ export const expenseSchema = z.object({
   amount: amountSchema,
   category: z.enum(CATEGORY_IDS, { error: "Choose a category." }),
   note: z.string({ error: "Check the note." }).trim().max(NOTE_MAX, `Keep the note under ${NOTE_MAX} characters.`),
+  tag: z
+    .string({ error: "Check the tag." })
+    .transform(cleanTag)
+    .pipe(z.string().max(TAG_MAX, `Keep the tag under ${TAG_MAX} characters.`)),
   occurredOn: dateSchema.refine((d) => d <= latestToday(), "Pick today or an earlier date."),
 });
 export type ExpenseInput = z.input<typeof expenseSchema>;
