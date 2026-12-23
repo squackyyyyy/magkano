@@ -46,6 +46,8 @@ Import this repository in Vercel, add these environment variables and deploy. Th
 - Amounts are whole cents in one currency, set in `src/lib/currency.ts` (PHP).
 - Categories live in `src/lib/categories.ts`, their icons in `src/components/CategoryIcon.tsx`. Adding one needs no migration.
 - An expense has at most one tag. Case and extra spaces don't matter: a tag keeps the spelling already in use.
+- Settings → Export expenses saves everything, one month or one tag as CSV or Excel (`src/lib/export.ts`). The file is
+  made on the device from the signed-in account's expenses, so it needs internet. Phones get the share sheet.
 - "Today" and "this month" follow the device's time zone. Future dates are refused.
 
 - Works offline once you've opened it with internet and signed in: you see everything as of the last sync, and new
@@ -84,5 +86,6 @@ npm run lint
 DATABASE_URL=pglite:memory npm run build
 NODE_PATH=$(npm root -g) node scripts/e2e/expenses.cjs   # browser flow (needs Playwright installed globally)
 NODE_PATH=$(npm root -g) node scripts/e2e/offline.cjs    # same, for logging offline and syncing
+NODE_PATH=$(npm root -g) node scripts/e2e/export.cjs     # same, for exporting
 npm run check:pwa        # PWA check against a running production server (BASE_URL, default http://localhost:3000)
 ```

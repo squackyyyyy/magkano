@@ -2,6 +2,7 @@ import Link from "next/link";
 import { signOut } from "@/auth";
 import { requireUser } from "@/server/access";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { ExportExpenses } from "@/components/ExportExpenses";
 import { BackIcon, SignOutIcon } from "@/components/Icons";
 import { PendingButton } from "@/components/PendingButton";
 
@@ -22,6 +23,14 @@ export default async function SettingsPage() {
         <h2 className="settings-group__title">Appearance</h2>
         <div className="card">
           <ThemeToggle />
+        </div>
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-group__title">Your data</h2>
+        <div className="card">
+          <p className="help">Save your expenses as a CSV or Excel file.</p>
+          <ExportExpenses />
         </div>
       </section>
 
