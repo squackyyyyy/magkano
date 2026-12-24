@@ -1,4 +1,4 @@
-// Browser flow for exporting (CSV, Excel, image, one tag, share sheet, no internet) against a throwaway in-memory dev server.
+// Browser flow for exporting (CSV, Excel, one tag, the image to share, share sheet, no internet) against a throwaway in-memory dev server.
 //
 //   NODE_PATH=$(npm root -g) node scripts/e2e/export.cjs [output-dir for screenshots and the exported files]
 const { spawn } = require("node:child_process");
@@ -104,32 +104,49 @@ const freePort = () =>
       assert.equal(name, "magkano-siargao-trip.xlsx");
       assert.equal(bytes.subarray(0, 2).toString(), "PK");
     });
-    await step("a trip as a see-through image, from its own screen", async () => {
+    await step("a trip as an image: story and post, transparent and on a photo", async () => {
       await p.goto(base + "/?tag=Siargao+trip", { waitUntil: "networkidle" });
-      await p.getByRole("button", { name: "Export image" }).click();
+      await p.getByRole("button", { name: "Share to socials" }).click();
       const preview = tray.getByRole("img", { name: /^Magkano ang Siargao trip\? ₱1,135\.05/ });
       await preview.waitFor();
-      assert.equal(await p.getByLabel("What to export").inputValue(), "tag:Siargao trip");
+      assert.equal(await p.getByLabel("What to share").inputValue(), "tag:Siargao trip");
+      // Size, the corner's opacity, and whether anything is drawn. Polled: the preview changes a moment after the tap.
+      const look = () =>
+        preview.evaluate((img) => {
+          const c = Object.assign(document.createElement("canvas"), { width: img.naturalWidth, height: img.naturalHeight });
+          const ctx = c.getContext("2d");
+          ctx.drawImage(img, 0, 0);
+          const { data } = ctx.getImageData(0, 0, c.width, c.height);
+          return `${c.width}x${c.height} corner ${data[3]} ${data.some((v, i) => i % 4 === 3 && v === 255) ? "drawn" : "empty"}`;
+        });
+      const becomes = async (want) => {
+        for (let i = 0; i < 40 && (await look()) !== want; i++) await p.waitForTimeout(100);
+        assert.equal(await look(), want);
+      };
+      await becomes("1080x1920 corner 0 drawn");
       await p.waitForTimeout(400);
-      await shot("export-image");
+      await shot("share-story");
+      await p.getByText("Post 4:5").click();
+      await becomes("1080x1350 corner 0 drawn");
       await p.getByText("Each expense").click();
       await tray.getByRole("img", { name: /Halo-halo, 50% off ₱185\.00/ }).waitFor();
       await p.getByText("Black text").click();
-      await tray.locator(".image-preview:not(.image-preview--dark)").waitFor();
+      await tray.locator(".share-preview:not(.share-preview--dark)").waitFor();
+      await p.evaluate(() => (window.canShareFiles = true));
+      await p.getByRole("button", { name: "Share", exact: true }).click();
+      await tray.waitFor({ state: "hidden" });
+      assert.deepEqual(await p.evaluate(() => window.shared.map((f) => f.name)), ["magkano-siargao-trip.png"]);
+
+      await p.getByRole("button", { name: "Share to socials" }).click();
+      await preview.waitFor();
+      const [chooser] = await Promise.all([p.waitForEvent("filechooser"), p.getByText("Your photo", { exact: true }).click()]);
+      await chooser.setFiles(path.join(ROOT, "public/icons/apple-touch-icon.png"));
+      await becomes("1080x1920 corner 255 drawn");
       await p.waitForTimeout(400);
-      await shot("export-image-black");
-      const image = await preview.evaluate(async (img) => {
-        const c = Object.assign(document.createElement("canvas"), { width: img.naturalWidth, height: img.naturalHeight });
-        const ctx = c.getContext("2d");
-        ctx.drawImage(img, 0, 0);
-        const alpha = ctx.getImageData(0, 0, c.width, c.height).data.filter((_, i) => i % 4 === 3);
-        return { width: c.width, corner: alpha[0], clear: alpha.filter((a) => a === 0).length / alpha.length, solid: alpha.some((a) => a === 255) };
-      });
-      assert.equal(image.width, 1080);
-      assert.ok(image.corner === 0 && image.clear > 0.3 && image.solid, JSON.stringify(image));
-      const { name, bytes } = await download("Export image");
-      assert.equal(name, "magkano-siargao-trip.png");
-      assert.equal(bytes.subarray(1, 4).toString(), "PNG");
+      await shot("share-photo");
+      await p.getByRole("button", { name: "Share", exact: true }).click();
+      await tray.waitFor({ state: "hidden" });
+      assert.equal(await p.evaluate(() => window.shared[1].name), "magkano-siargao-trip.jpg");
       await p.goto(base + "/settings", { waitUntil: "networkidle" });
     });
     await step("a phone gets the share sheet", async () => {
@@ -150,7 +167,7 @@ const freePort = () =>
     await step("no internet", async () => {
       await ctx.setOffline(true);
       await openExport();
-      await p.getByText(/Exporting needs internet/).waitFor();
+      await p.getByText(/This needs internet/).waitFor();
       await ctx.setOffline(false);
       await p.getByRole("button", { name: "Try again" }).click();
       await p.getByRole("button", { name: "Export 3 expenses" }).waitFor();
