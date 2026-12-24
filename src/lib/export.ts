@@ -9,8 +9,8 @@ import { sameTag } from "./tags";
 /** Which expenses to export. */
 export type Scope = "all" | { month: string } | { tag: string };
 export type ExportFormat = "csv" | "xlsx";
-/** "png" is made in share-image.ts. */
-export type FileType = ExportFormat | "png";
+/** The images are made in share-image.ts. */
+export type FileType = ExportFormat | "png" | "jpg";
 
 const HEADER = ["Date", `Amount (${CURRENCY})`, "Category", "Note", "Tag"];
 const TYPES: Record<ExportFormat, string> = {
@@ -81,6 +81,9 @@ export async function exportFile(items: ExpenseItem[], scope: Scope, format: Exp
   return new File([format === "csv" ? toCsv(chosen) : await toXlsx(chosen)], exportName(scope, format, today), { type: TYPES[format] });
 }
 
+/** Phones get the share sheet, computers a download. */
+export const onPhone = () => window.matchMedia("(pointer: coarse)").matches;
+
 /**
  * Hand the file over: the share sheet on a phone (an installed iPhone app has no download list, and
  * "Save to Files" is in there), a download elsewhere. Call it straight from the tap: the share sheet
@@ -88,7 +91,7 @@ export async function exportFile(items: ExpenseItem[], scope: Scope, format: Exp
  */
 export async function handOver(file: File): Promise<"shared" | "downloaded" | "cancelled"> {
   const data = { files: [file] };
-  if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.(data)) {
+  if (onPhone() && navigator.canShare?.(data)) {
     try {
       await navigator.share(data);
       return "shared";

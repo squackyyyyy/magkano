@@ -47,9 +47,11 @@ Import this repository in Vercel, add these environment variables and deploy. Th
 - Amounts are whole cents in one currency, set in `src/lib/currency.ts` (PHP).
 - Categories live in `src/lib/categories.ts`, their icons in `src/components/CategoryIcon.tsx`. Adding one needs no migration.
 - An expense has at most one tag. Case and extra spaces don't matter: a tag keeps the spelling already in use.
-- Settings → Export expenses saves everything, one month or one tag as CSV or Excel (`src/lib/export.ts`), or as a
-  see-through PNG to lay over a photo (`src/lib/share-image.ts`; a tag's screen has a button for it too). The file is
+- Settings → Export expenses saves everything, one month or one tag as CSV or Excel (`src/lib/export.ts`). The file is
   made on the device from the signed-in account's expenses, so it needs internet. Phones get the share sheet.
+- Share to socials (a tag's screen, and Settings) makes an image for a story (9:16) or a post (4:5), transparent or over
+  a photo that never leaves the device (`src/lib/share-image.ts`). A website can't open Instagram or Facebook itself:
+  that takes a native app, so the phone's share sheet does it.
 - "Today" and "this month" follow the device's time zone. Future dates are refused.
 
 - Nobody sees anyone else's expenses in the app, but whoever runs the database can read everything in it.
