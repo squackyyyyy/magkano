@@ -548,6 +548,25 @@ input[type="date"].field__input {
   font-variant-numeric: tabular-nums;
   color: var(--text-strong);
 }
+.balance__export {
+  margin-top: var(--space-400);
+}
+/* The usual squares for "nothing here", dark behind white text. */
+.image-preview {
+  display: grid;
+  place-items: center;
+  height: 264px;
+  padding: var(--space-200);
+  border-radius: var(--radius-m);
+  background: repeating-conic-gradient(#e4e4e4 0 25%, #f6f6f6 0 50%) 0 0 / 20px 20px;
+}
+.image-preview--dark {
+  background: repeating-conic-gradient(#5c5c5c 0 25%, #686868 0 50%) 0 0 / 20px 20px;
+}
+.image-preview img {
+  max-width: 100%;
+  max-height: 240px;
+}
 .month + .month {
   margin-top: var(--space-500);
 }

@@ -55,8 +55,8 @@ const freePort = () =>
       await p.getByRole("radio", { name: category, exact: true }).check();
       if (note) await p.getByLabel("Note (optional)").fill(note);
       if (date) await p.getByLabel("Date").fill(date);
-      await p.locator(".tray").getByRole("button", { name: "Add expense" }).click();
-      await p.locator(".tray").waitFor({ state: "hidden" });
+      await p.locator(".tray[open]").getByRole("button", { name: "Add expense" }).click();
+      await p.locator(".tray[open]").waitFor({ state: "hidden" });
       await p.locator(".toast").waitFor();
       await p.locator(".new-item").waitFor({ state: "detached" });
     };
@@ -70,7 +70,7 @@ const freePort = () =>
     await step("the form explains what's missing", async () => {
       await p.getByRole("button", { name: "Add expense" }).first().click();
       assert.ok(await p.getByLabel("Amount in PHP").evaluate((e) => e === document.activeElement), "amount focused");
-      await p.locator(".tray").getByRole("button", { name: "Add expense" }).click();
+      await p.locator(".tray[open]").getByRole("button", { name: "Add expense" }).click();
       await p.getByText("Enter an amount.").waitFor();
       await p.getByText("Choose a category.").waitFor();
       await p.getByRole("button", { name: "Close" }).click();
@@ -118,8 +118,8 @@ const freePort = () =>
     });
     await step("tags add up across months", async () => {
       const save = async (name) => {
-        await p.locator(".tray").getByRole("button", { name }).click();
-        await p.locator(".tray").waitFor({ state: "hidden" });
+        await p.locator(".tray[open]").getByRole("button", { name }).click();
+        await p.locator(".tray[open]").waitFor({ state: "hidden" });
       };
       await p.getByRole("radio", { name: "Tags" }).check();
       await p.getByText("No tags yet").waitFor();
@@ -156,7 +156,7 @@ const freePort = () =>
       await p.reload({ waitUntil: "networkidle" });
       await p.getByText("Van to General Luna").click();
       await p.getByLabel("Tag (optional)").fill("");
-      await p.locator(".tray").getByRole("button", { name: "Save changes" }).click();
+      await p.locator(".tray[open]").getByRole("button", { name: "Save changes" }).click();
       await p.getByText("Changes saved").waitFor();
       await p.getByText("Van to General Luna").waitFor({ state: "detached" });
       assert.match(await total.innerText(), /₱3,550\.50/);

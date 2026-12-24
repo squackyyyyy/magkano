@@ -1,4 +1,4 @@
-// Browser flow for exporting (CSV, Excel, one tag, share sheet, no internet) against a throwaway in-memory dev server.
+// Browser flow for exporting (CSV, Excel, image, one tag, share sheet, no internet) against a throwaway in-memory dev server.
 //
 //   NODE_PATH=$(npm root -g) node scripts/e2e/export.cjs [output-dir for screenshots and the exported files]
 const { spawn } = require("node:child_process");
@@ -59,10 +59,10 @@ const freePort = () =>
       await fn();
       console.log("PASS " + name);
     };
-    const tray = p.locator(".tray");
+    const tray = p.locator(".tray[open]");
     const openExport = () => p.getByRole("button", { name: "Export expenses" }).click();
     const download = async (button) => {
-      const [d] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: button }).click()]);
+      const [d] = await Promise.all([p.waitForEvent("download"), tray.getByRole("button", { name: button }).click()]);
       const file = await d.path();
       if (OUT) fs.copyFileSync(file, path.join(OUT, d.suggestedFilename()));
       return { name: d.suggestedFilename(), bytes: fs.readFileSync(file) };
@@ -103,6 +103,34 @@ const freePort = () =>
       const { name, bytes } = await download("Export 2 expenses");
       assert.equal(name, "magkano-siargao-trip.xlsx");
       assert.equal(bytes.subarray(0, 2).toString(), "PK");
+    });
+    await step("a trip as a see-through image, from its own screen", async () => {
+      await p.goto(base + "/?tag=Siargao+trip", { waitUntil: "networkidle" });
+      await p.getByRole("button", { name: "Export image" }).click();
+      const preview = tray.getByRole("img", { name: /^Magkano ang Siargao trip\? ₱1,135\.05/ });
+      await preview.waitFor();
+      assert.equal(await p.getByLabel("What to export").inputValue(), "tag:Siargao trip");
+      await p.waitForTimeout(400);
+      await shot("export-image");
+      await p.getByText("Each expense").click();
+      await tray.getByRole("img", { name: /Halo-halo, 50% off ₱185\.00/ }).waitFor();
+      await p.getByText("Black text").click();
+      await tray.locator(".image-preview:not(.image-preview--dark)").waitFor();
+      await p.waitForTimeout(400);
+      await shot("export-image-black");
+      const image = await preview.evaluate(async (img) => {
+        const c = Object.assign(document.createElement("canvas"), { width: img.naturalWidth, height: img.naturalHeight });
+        const ctx = c.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const alpha = ctx.getImageData(0, 0, c.width, c.height).data.filter((_, i) => i % 4 === 3);
+        return { width: c.width, corner: alpha[0], clear: alpha.filter((a) => a === 0).length / alpha.length, solid: alpha.some((a) => a === 255) };
+      });
+      assert.equal(image.width, 1080);
+      assert.ok(image.corner === 0 && image.clear > 0.3 && image.solid, JSON.stringify(image));
+      const { name, bytes } = await download("Export image");
+      assert.equal(name, "magkano-siargao-trip.png");
+      assert.equal(bytes.subarray(1, 4).toString(), "PNG");
+      await p.goto(base + "/settings", { waitUntil: "networkidle" });
     });
     await step("a phone gets the share sheet", async () => {
       await p.evaluate(() => (window.canShareFiles = window.cancelShare = true));

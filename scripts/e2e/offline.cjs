@@ -64,8 +64,8 @@ const freePort = () =>
       await p.getByRole("radio", { name: category, exact: true }).check();
       await p.getByLabel("Note (optional)").fill(text);
       if (tag) await p.getByLabel("Tag (optional)").fill(tag);
-      await p.locator(".tray").getByRole("button", { name: "Add expense" }).click();
-      await p.locator(".tray").waitFor({ state: "hidden" });
+      await p.locator(".tray[open]").getByRole("button", { name: "Add expense" }).click();
+      await p.locator(".tray[open]").waitFor({ state: "hidden" });
       await p.getByText(text, { exact: true }).waitFor();
     };
     /** What the server has, asked outside the page. */
@@ -140,7 +140,7 @@ const freePort = () =>
       await p.getByText("Surf lesson").click();
       await p.getByLabel("Amount in PHP").fill("900");
       await p.getByRole("button", { name: "Save changes" }).click();
-      await p.locator(".tray").waitFor({ state: "hidden" });
+      await p.locator(".tray[open]").waitFor({ state: "hidden" });
       assert.match(await total(), /₱1,135\.00/);
       await add("7", "Other", "Mistake");
       await p.getByText("Mistake").click();

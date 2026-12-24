@@ -125,7 +125,7 @@ const freePort = () =>
       await p.getByLabel("Amount in PHP").fill("185");
       await p.getByRole("radio", { name: "Food", exact: true }).check();
       await p.getByLabel("Note (optional)").fill("Lunch");
-      await p.locator(".tray").getByRole("button", { name: "Add expense" }).click();
+      await p.locator(".tray[open]").getByRole("button", { name: "Add expense" }).click();
       await p.getByText("Expense added").waitFor();
       // Only production registers it by itself.
       await p.evaluate(async () => {
