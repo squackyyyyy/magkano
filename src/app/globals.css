@@ -431,6 +431,7 @@ input[type="date"].field__input {
   color: var(--text);
   box-shadow: var(--shadow-tray);
   overflow: hidden;
+  text-align: start; /* it can sit inside a centered card */
   display: flex;
   flex-direction: column;
 }
@@ -548,24 +549,34 @@ input[type="date"].field__input {
   font-variant-numeric: tabular-nums;
   color: var(--text-strong);
 }
-.balance__export {
+.balance__share {
   margin-top: var(--space-400);
 }
-/* The usual squares for "nothing here", dark behind white text. */
-.image-preview {
+.sheet-form.share-form {
+  gap: var(--space-200);
+}
+.share-form__hint {
+  text-align: center;
+}
+.share-preview-box {
+  position: relative;
   display: grid;
   place-items: center;
-  height: 264px;
-  padding: var(--space-200);
+  height: 248px;
+}
+.share-preview-box .btn {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+/* The usual squares for "nothing here", dark behind white text. */
+.share-preview {
+  height: 248px;
   border-radius: var(--radius-m);
-  background: repeating-conic-gradient(#e4e4e4 0 25%, #f6f6f6 0 50%) 0 0 / 20px 20px;
+  background: repeating-conic-gradient(#e4e4e4 0 25%, #f6f6f6 0 50%) 0 0 / 16px 16px;
 }
-.image-preview--dark {
-  background: repeating-conic-gradient(#5c5c5c 0 25%, #686868 0 50%) 0 0 / 20px 20px;
-}
-.image-preview img {
-  max-width: 100%;
-  max-height: 240px;
+.share-preview--dark {
+  background: repeating-conic-gradient(#5c5c5c 0 25%, #686868 0 50%) 0 0 / 16px 16px;
 }
 .month + .month {
   margin-top: var(--space-500);

@@ -16,13 +16,13 @@ import type { ExpenseItem, TagTotal } from "@/server/queries";
 import { Avatar } from "./Avatar";
 import { CategoryIcon } from "./CategoryIcon";
 import { ExpenseSheet } from "./ExpenseSheet";
-import { ExportSheet } from "./ExportExpenses";
 import { HomeReminder } from "./HomeReminder";
-import { AddIcon, BackIcon, ChevronIcon, InstallIcon, RefreshIcon, SettingsIcon, TagIcon } from "./Icons";
+import { AddIcon, BackIcon, ChevronIcon, RefreshIcon, SettingsIcon, TagIcon } from "./Icons";
 import { PullToRefresh } from "./PullToRefresh";
 import { OfflineNote } from "./OfflineNote";
 import { SegmentedControl } from "./SegmentedControl";
 import { Bone, ListSkeleton, RefreshSkeleton, SkeletonRow } from "./Skeleton";
+import { ShareToSocials } from "./ShareToSocials";
 import { Toast, type ToastMsg } from "./Toast";
 import { Tray } from "./Tray";
 import { useSync } from "./useSync";
@@ -106,7 +106,6 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday, o
       go(`/?${new URLSearchParams({ ...(month && { month }), tag: t })}`, "push");
     });
   };
-  const [exporting, setExporting] = useState(false);
   const loading = turning || pulledRefreshing;
 
   // A new expense: the sheet hides as soon as it's sent and a placeholder row stands in where it
@@ -240,12 +239,7 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday, o
             </p>
           </div>
         )}
-        {heading.tag && (
-          <button type="button" className="btn btn--secondary balance__export" disabled={loading || items.length === 0} onClick={() => setExporting(true)}>
-            <InstallIcon />
-            Export image
-          </button>
-        )}
+        {heading.tag && <ShareToSocials tag={heading.tag} className="btn--secondary balance__share" disabled={loading || items.length === 0} />}
       </section>
 
       <div style={{ marginTop: "var(--space-500)" }}>
@@ -335,18 +329,6 @@ export function ExpensesView({ expenses, tags, month, tag, image, serverToday, o
         {tray?.mode === "add" && <ExpenseSheet key="add" tags={tagNames} initialTag={tag ?? undefined} onQueued={sendQueued} onSaved={saved} onDeleted={deleted} onSaving={startSaving} onFailed={failed} />}
         {openItem && <ExpenseSheet key={openItem.id} expense={openItem} tags={tagNames} onQueued={sendQueued} onSaved={saved} onDeleted={deleted} />}
       </Tray>
-
-      {tag && (
-        <ExportSheet
-          open={exporting}
-          tag={tag}
-          onClose={() => setExporting(false)}
-          onDone={(text) => {
-            setExporting(false);
-            setToast({ text, tone: "neutral" });
-          }}
-        />
-      )}
 
       <Toast msg={toast} onDone={clearToast} />
     </div>

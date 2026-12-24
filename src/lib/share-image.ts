@@ -6,8 +6,8 @@ import { formatMoney } from "./money";
 import { monthLabel } from "./month";
 import { byCategory, rangeText, sumCents } from "./summary";
 
-/** What the image lists, and the text colour that suits the photo it goes on. */
-export type ImageLook = { list: "categories" | "expenses"; text: "white" | "black" };
+/** `text` suits the photo: the one behind it, or the one it will be laid over when there's none. */
+export type ImageLook = { size: "story" | "post"; list: "categories" | "expenses"; text: "white" | "black"; photo: HTMLCanvasElement | null };
 
 type Line = { category: CategoryId | null; label: string; amount: string };
 /** `title` has a line break before the name, so "Siargao trip" stays together. */
@@ -43,15 +43,19 @@ function expenseLines(chosen: ExpenseItem[], money: (cents: number) => string): 
   ];
 }
 
-const WIDTH = 1080;
-/** Room for the shadow, no more: the image is placed by its edges. */
-const PAD = 36;
-const RIGHT = WIDTH - PAD;
+/** Instagram's sizes. The text stays `side` from the edges and, in a story, clear of the app's own buttons above and below. */
+const FRAMES = {
+  story: { width: 1080, height: 1920, side: 72, top: 250, bottom: 250, scale: 0.93 },
+  post: { width: 1080, height: 1350, side: 72, top: 72, bottom: 72, scale: 0.84 },
+} as const;
+
+/** The text is laid out this wide, then scaled into the frame. */
+const WIDTH = 1008;
 const TITLE = { size: 108, line: 108 };
 const TOTAL = 212;
 const ROW = 98;
 
-/** A PNG with nothing behind the text, to lay over a photo. */
+/** The text on a photo, or on nothing: then it's a transparent PNG, to lay over one elsewhere. */
 export async function shareImage(items: ExpenseItem[], scope: Scope, look: ImageLook, today: string): Promise<File> {
   const content = imageContent(items, scope, look.list);
   const family = getComputedStyle(document.documentElement).getPropertyValue("--font-source-sans") || "sans-serif";
@@ -62,38 +66,49 @@ export async function shareImage(items: ExpenseItem[], scope: Scope, look: Image
   const main = family.split(",")[0];
   await Promise.all([document.fonts.load(font(600, 60, main), words), document.fonts.load(font(800, 60, main), words)]);
 
-  const canvas = document.createElement("canvas");
+  const frame = FRAMES[look.size];
+  const canvas = Object.assign(document.createElement("canvas"), { width: frame.width, height: frame.height });
   const ctx = canvas.getContext("2d")!;
   ctx.font = font(800, TITLE.size);
-  const title = content.title.split("\n").flatMap((part) => wrap(ctx, part, RIGHT - PAD, 2));
-  const titleEnd = PAD + title.length * TITLE.line;
+  const title = content.title.split("\n").flatMap((part) => wrap(ctx, part, WIDTH, 2));
+  const titleEnd = title.length * TITLE.line;
   const rowsTop = titleEnd + 368;
   const rowsEnd = rowsTop + content.lines.length * ROW;
-  canvas.width = WIDTH;
-  canvas.height = rowsEnd + 216;
+  const height = rowsEnd + 180;
 
-  const ink = look.text === "white" ? "#fff" : "#131313";
+  const white = look.text === "white";
+  if (look.photo) {
+    drawCover(ctx, look.photo, frame.width, frame.height);
+    ctx.fillStyle = white ? "rgba(0, 0, 0, 0.25)" : "rgba(255, 255, 255, 0.35)";
+    ctx.fillRect(0, 0, frame.width, frame.height);
+  }
+
+  // At the bottom, so whoever is in the photo keeps their face.
+  const scale = Math.min(frame.scale, (frame.height - frame.top - frame.bottom) / height);
+  ctx.translate(frame.side, frame.height - frame.bottom - height * scale);
+  ctx.scale(scale, scale);
+
+  const ink = white ? "#fff" : "#131313";
   ctx.fillStyle = ctx.strokeStyle = ink;
   ctx.lineCap = ctx.lineJoin = "round";
-  // Keeps the text readable where the photo is close to its own colour.
-  ctx.shadowColor = look.text === "white" ? "rgba(0, 0, 0, 0.45)" : "rgba(255, 255, 255, 0.6)";
+  // Keeps the text readable where the photo is close to its own color.
+  ctx.shadowColor = white ? "rgba(0, 0, 0, 0.45)" : "rgba(255, 255, 255, 0.6)";
   ctx.shadowBlur = 18;
 
-  ctx.font = font(800, TITLE.size);
-  title.forEach((line, i) => ctx.fillText(line, PAD, PAD + 84 + i * TITLE.line));
+  title.forEach((line, i) => ctx.fillText(line, 0, 84 + i * TITLE.line));
   ctx.font = font(800, TOTAL);
-  const fit = Math.min(1, (RIGHT - PAD) / ctx.measureText(content.total).width);
+  const fit = Math.min(1, WIDTH / ctx.measureText(content.total).width);
   ctx.font = font(800, TOTAL * fit);
-  ctx.fillText(content.total, PAD - 4, titleEnd + 188);
+  ctx.fillText(content.total, -4, titleEnd + 188);
   ctx.font = font(600, 56);
-  ctx.fillText(content.detail, PAD, titleEnd + 276);
+  ctx.fillText(content.detail, 0, titleEnd + 276);
 
   stitches(ctx, rowsTop - 34);
   content.lines.forEach((line, i) => {
     const y = rowsTop + i * ROW + 72;
     if (line.category) {
       ctx.save();
-      ctx.translate(PAD - 4, y - 54);
+      ctx.translate(-4, y - 54);
       ctx.scale(2.9, 2.9);
       ctx.lineWidth = line.category === "other" ? 3 : 2;
       ctx.stroke(new Path2D(CATEGORY_PATHS[line.category]));
@@ -101,32 +116,48 @@ export async function shareImage(items: ExpenseItem[], scope: Scope, look: Image
     }
     ctx.font = font(800, 62);
     const amount = ctx.measureText(line.amount).width;
-    ctx.fillText(line.amount, RIGHT - amount, y);
+    ctx.fillText(line.amount, WIDTH - amount, y);
     ctx.font = font(600, 62);
-    ctx.fillText(clip(ctx, line.label, RIGHT - amount - 40 - 132), 132, y);
+    ctx.fillText(clip(ctx, line.label, WIDTH - amount - 40 - 96), 96, y);
   });
   stitches(ctx, rowsEnd + 34);
 
-  pocket(ctx, PAD, rowsEnd + 74);
+  pocket(ctx, 0, rowsEnd + 74);
   ctx.fillStyle = ink;
   ctx.font = font(800, 62);
-  ctx.fillText("Magkano", PAD + 116, rowsEnd + 150);
+  ctx.fillText("Magkano", 116, rowsEnd + 150);
 
-  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
+  const [type, ext] = look.photo ? (["image/jpeg", "jpg"] as const) : (["image/png", "png"] as const);
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, type, 0.92));
   if (!blob) throw new Error("no image");
-  return new File([blob], exportName(scope, "png", today), { type: "image/png" });
+  return new File([blob], exportName(scope, ext, today), { type });
+}
+
+/** A copy just big enough for either size: a phone's photos are many times larger, and it's drawn again on every change. */
+export function shrink(img: HTMLImageElement): HTMLCanvasElement {
+  const scale = Math.min(1, Math.max(FRAMES.story.width / img.naturalWidth, FRAMES.story.height / img.naturalHeight));
+  const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(img.naturalWidth * scale), height: Math.round(img.naturalHeight * scale) });
+  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+/** Fill the frame with the photo, cutting off what sticks out on either side. */
+function drawCover(ctx: CanvasRenderingContext2D, photo: HTMLCanvasElement, width: number, height: number) {
+  const scale = Math.max(width / photo.width, height / photo.height);
+  const [w, h] = [photo.width * scale, photo.height * scale];
+  ctx.drawImage(photo, (width - w) / 2, (height - h) / 2, w, h);
 }
 
 /** The seam of the pocket in the app's icon, as a divider. */
 function stitches(ctx: CanvasRenderingContext2D, y: number) {
   const count = 22;
-  const step = (RIGHT - PAD) / (count - 0.4);
+  const step = WIDTH / (count - 0.4);
   ctx.save();
   ctx.lineWidth = 7;
   ctx.beginPath();
   for (let i = 0; i < count; i++) {
-    ctx.moveTo(PAD + i * step + 3.5, y);
-    ctx.lineTo(PAD + (i + 0.6) * step - 3.5, y);
+    ctx.moveTo(i * step + 3.5, y);
+    ctx.lineTo((i + 0.6) * step - 3.5, y);
   }
   ctx.stroke();
   ctx.restore();
