@@ -83,8 +83,8 @@ async function seed(dir) {
       await p.getByLabel("Amount in PHP").fill(amount);
       await p.getByRole("radio", { name: "Food", exact: true }).check();
       await p.getByLabel("Note (optional)").fill(text);
-      await p.locator(".tray").getByRole("button", { name: "Add expense" }).click();
-      await p.locator(".tray").waitFor({ state: "hidden" });
+      await p.locator(".tray[open]").getByRole("button", { name: "Add expense" }).click();
+      await p.locator(".tray[open]").waitFor({ state: "hidden" });
       await p.getByText(text, { exact: true }).waitFor();
     };
     const copyOf = (u) => p.waitForFunction((id) => JSON.parse(localStorage.getItem("magkano:snapshot") || "{}").user === id, u.id);

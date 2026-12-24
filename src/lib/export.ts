@@ -9,6 +9,8 @@ import { sameTag } from "./tags";
 /** Which expenses to export. */
 export type Scope = "all" | { month: string } | { tag: string };
 export type ExportFormat = "csv" | "xlsx";
+/** "png" is made in share-image.ts. */
+export type FileType = ExportFormat | "png";
 
 const HEADER = ["Date", `Amount (${CURRENCY})`, "Category", "Note", "Tag"];
 const TYPES: Record<ExportFormat, string> = {
@@ -68,7 +70,7 @@ export async function toXlsx(items: ExpenseItem[]): Promise<Blob> {
   ]).toBlob();
 }
 
-export function exportName(scope: Scope, format: ExportFormat, today: string): string {
+export function exportName(scope: Scope, format: FileType, today: string): string {
   const slug = (tag: string) => tag.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "tag";
   const part = scope === "all" ? `all-${today}` : "month" in scope ? scope.month : slug(scope.tag);
   return `magkano-${part}.${format}`;

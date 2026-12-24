@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { exportFile, handOver, inScope, monthsIn, type ExportFormat, type Scope } from "@/lib/export";
+import { exportFile, handOver, inScope, monthsIn, type FileType, type Scope } from "@/lib/export";
 import { monthLabel } from "@/lib/month";
 import { readQueue, tagTotals } from "@/lib/offline";
 import { todayLocal } from "@/lib/present";
+import { imageContent, shareImage, type ImageContent, type ImageLook } from "@/lib/share-image";
 import { fetchAll, push } from "@/lib/sync";
+import { sameTag } from "@/lib/tags";
 import type { ExpenseItem } from "@/server/queries";
 import { InstallIcon } from "./Icons";
 import { SegmentedControl } from "./SegmentedControl";
@@ -26,22 +28,36 @@ export function ExportExpenses() {
         <InstallIcon />
         Export expenses
       </button>
-      <Tray open={open} onClose={() => setOpen(false)} title="Export expenses">
-        <ExportForm
-          onDone={(text) => {
-            setOpen(false);
-            setToast({ text, tone: "neutral" });
-          }}
-        />
-      </Tray>
+      <ExportSheet
+        open={open}
+        onClose={() => setOpen(false)}
+        onDone={(text) => {
+          setOpen(false);
+          setToast({ text, tone: "neutral" });
+        }}
+      />
       <Toast msg={toast} onDone={clearToast} />
     </>
   );
 }
 
+type FormProps = {
+  /** Start with this tag's image. */
+  tag?: string;
+  onDone: (text: string) => void;
+};
+
+export function ExportSheet({ open, onClose, ...form }: FormProps & { open: boolean; onClose: () => void }) {
+  return (
+    <Tray open={open} onClose={onClose} title="Export expenses">
+      <ExportForm {...form} />
+    </Tray>
+  );
+}
+
 type Loaded = { expenses: ExpenseItem[]; unsent: number };
 
-function ExportForm({ onDone }: { onDone: (text: string) => void }) {
+function ExportForm(props: FormProps) {
   const [loaded, setLoaded] = useState<Loaded | "failed" | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -81,13 +97,17 @@ function ExportForm({ onDone }: { onDone: (text: string) => void }) {
       </div>
     );
   }
-  return <ExportOptions {...loaded} onDone={onDone} />;
+  return <ExportOptions {...loaded} {...props} />;
 }
 
-function ExportOptions({ expenses, unsent, onDone }: Loaded & { onDone: (text: string) => void }) {
+function ExportOptions({ expenses, unsent, tag, onDone }: Loaded & FormProps) {
+  const tags = tagTotals(expenses);
+  const known = tag && tags.find((t) => sameTag(t.tag, tag));
   // "all", "month:2026-12" or "tag:Siargao trip"
-  const [choice, setChoice] = useState("all");
-  const [format, setFormat] = useState<ExportFormat>("csv");
+  const [choice, setChoice] = useState(known ? `tag:${known.tag}` : "all");
+  const [format, setFormat] = useState<FileType>(tag ? "png" : "csv");
+  const [list, setList] = useState<ImageLook["list"]>("categories");
+  const [text, setText] = useState<ImageLook["text"]>("white");
   const [file, setFile] = useState<File | null>(null);
   const [failed, setFailed] = useState(false);
   const scope = toScope(choice);
@@ -98,17 +118,19 @@ function ExportOptions({ expenses, unsent, onDone }: Loaded & { onDone: (text: s
     let gone = false;
     setFile(null);
     setFailed(false);
-    exportFile(expenses, toScope(choice), format, todayLocal()).then(
+    if (!expenses.length) return;
+    const making = format === "png" ? shareImage(expenses, toScope(choice), { list, text }, todayLocal()) : exportFile(expenses, toScope(choice), format, todayLocal());
+    making.then(
       (f) => !gone && setFile(f),
       () => !gone && setFailed(true),
     );
     return () => {
       gone = true;
     };
-  }, [expenses, choice, format]);
+  }, [expenses, choice, format, list, text]);
 
   const unsentNote = unsent > 0 && (
-    <p className="help">{unsent === 1 ? "1 expense on this phone hasn’t" : `${unsent} expenses on this phone haven’t`} been sent yet and won’t be in the file.</p>
+    <p className="help">{unsent === 1 ? "1 expense on this phone hasn’t" : `${unsent} expenses on this phone haven’t`} been sent yet and won’t be in the {format === "png" ? "image" : "file"}.</p>
   );
   if (!expenses.length) {
     return (
@@ -119,7 +141,6 @@ function ExportOptions({ expenses, unsent, onDone }: Loaded & { onDone: (text: s
     );
   }
 
-  const tags = tagTotals(expenses);
   return (
     <div className="sheet-form">
       <label className="field">
@@ -144,7 +165,7 @@ function ExportOptions({ expenses, unsent, onDone }: Loaded & { onDone: (text: s
           )}
         </select>
       </label>
-      <SegmentedControl<ExportFormat>
+      <SegmentedControl<FileType>
         name="export-format"
         label="File type"
         value={format}
@@ -152,8 +173,34 @@ function ExportOptions({ expenses, unsent, onDone }: Loaded & { onDone: (text: s
         options={[
           { value: "csv", label: "CSV" },
           { value: "xlsx", label: "Excel" },
+          { value: "png", label: "Image" },
         ]}
       />
+      {format === "png" && (
+        <>
+          <ImagePreview file={file} dark={text === "white"} alt={describe(imageContent(expenses, scope, list))} />
+          <SegmentedControl<ImageLook["list"]>
+            name="image-list"
+            label="What the image lists"
+            value={list}
+            onChange={setList}
+            options={[
+              { value: "categories", label: "Categories" },
+              { value: "expenses", label: "Each expense" },
+            ]}
+          />
+          <SegmentedControl<ImageLook["text"]>
+            name="image-text"
+            label="Text colour"
+            value={text}
+            onChange={setText}
+            options={[
+              { value: "white", label: "White text" },
+              { value: "black", label: "Black text" },
+            ]}
+          />
+        </>
+      )}
       {unsentNote}
       {failed && <FieldError text="Couldn’t make the file. Check your internet, then choose the file type again." />}
       <button
@@ -164,16 +211,35 @@ function ExportOptions({ expenses, unsent, onDone }: Loaded & { onDone: (text: s
         onClick={async () => {
           if (!file) return;
           const result = await handOver(file);
-          if (result !== "cancelled") onDone(result === "shared" ? "Expenses exported" : `Downloaded ${file.name}`);
+          if (result !== "cancelled") onDone(result === "shared" ? (format === "png" ? "Image exported" : "Expenses exported") : `Downloaded ${file.name}`);
         }}
       >
         {!file && !failed && <Spinner />}
         <InstallIcon />
-        Export {count} {count === 1 ? "expense" : "expenses"}
+        {format === "png" ? "Export image" : `Export ${count} ${count === 1 ? "expense" : "expenses"}`}
       </button>
     </div>
   );
 }
+
+/** The image over the squares that stand for "see-through". The last one stays until the next is ready. */
+function ImagePreview({ file, dark, alt }: { file: File | null; dark: boolean; alt: string }) {
+  const [shown, setShown] = useState<{ url: string; dark: boolean } | null>(null);
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setShown({ url, dark });
+    return () => URL.revokeObjectURL(url);
+  }, [file]); // eslint-disable-line react-hooks/exhaustive-deps -- the squares change with the image, not before it
+  return (
+    <div className={`image-preview${(shown?.dark ?? dark) ? " image-preview--dark" : ""}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- made on this device */}
+      {shown && <img src={shown.url} alt={alt} />}
+    </div>
+  );
+}
+
+const describe = (c: ImageContent) => `${c.title.replace("\n", " ")} ${c.total}, ${c.detail}. ${c.lines.map((l) => `${l.label} ${l.amount}`).join(", ")}`;
 
 function toScope(choice: string): Scope {
   if (choice === "all") return "all";

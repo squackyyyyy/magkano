@@ -31,7 +31,7 @@ export default async function SettingsPage() {
       <section className="settings-group">
         <h2 className="settings-group__title">Your data</h2>
         <div className="card">
-          <p className="help">Save your expenses as a CSV or Excel file.</p>
+          <p className="help">Save your expenses as a CSV or Excel file, or as an image to share.</p>
           <ExportExpenses />
         </div>
       </section>
